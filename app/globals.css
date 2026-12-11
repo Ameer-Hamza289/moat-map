@@ -1,0 +1,25 @@
+:root { --fg:#16181d; --muted:#6b7280; --bg:#fafaf9; --card:#fff; --line:#e5e7eb; --accent:#4f46e5; --bad:#b91c1c; }
+* { box-sizing: border-box; }
+body { margin:0; font: 15px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--fg); background:var(--bg); }
+main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { margin: 0 0 4px; font-size: 26px; }
+.muted { color: var(--muted); } .small { font-size: 13px; }
+textarea { width:100%; padding:12px; border:1px solid var(--line); border-radius:10px; font:inherit; resize:vertical; background:var(--card); }
+.row { display:flex; gap:12px; align-items:center; margin-top:10px; }
+button { font:inherit; padding:8px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+button:disabled { opacity:.5; cursor:default; }
+button.ghost { background:transparent; color:var(--accent); }
+.examples { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0 24px; }
+.chip { background:var(--card); color:var(--fg); border:1px solid var(--line); font-size:13px; text-align:left; padding:6px 10px; }
+.steps { list-style:none; padding:0; margin:0 0 24px; border-left:2px solid var(--line); }
+.step { display:flex; gap:10px; padding:6px 0 6px 12px; }
+.step code { font-size:13px; background:#f3f4f6; padding:1px 6px; border-radius:4px; word-break:break-all; }
+.step.bad b { color: var(--bad); }
+.dot { width:20px; flex:none; text-align:center; }
+.spin { display:inline-block; width:12px; height:12px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.error { background:#fef2f2; color:var(--bad); padding:12px; border-radius:8px; margin-bottom:16px; }
+.result { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 24px 16px; }
+.result table { border-collapse:collapse; width:100%; } .result th, .result td { border:1px solid var(--line); padding:6px 8px; text-align:left; }
+.result a { color: var(--accent); word-break: break-all; }
+footer { margin-top:40px; font-size:13px; }
