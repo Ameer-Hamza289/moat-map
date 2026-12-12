@@ -60,6 +60,15 @@ describe('isGibberish', () => {
 });
 
 describe('routeInput (classifier layer)', () => {
+  it('turns a description that gives its own site into a url route, but not a competitor\'s site or an invented one', async () => {
+    const own = 'We run cal.com, an open-source scheduling tool for developer teams. Who are our competitors?';
+    expect(await routeInput(own, { llm: fakeLLM('{"route":"description","website":"cal.com"}').llm })).toMatchObject({ route: 'url', by: 'llm', target: 'cal.com' });
+    // The model names a site that is not in the message: ignored.
+    expect(await routeInput('a scheduling tool for dental clinics in Lahore', { llm: fakeLLM('{"route":"description","website":"dentaltime.pk"}').llm })).toMatchObject({ route: 'description' });
+    // No classifier: the heuristic reads the site, unless the message puts it on a rival.
+    expect(heuristicRoute(own)).toMatchObject({ route: 'url', target: 'cal.com' });
+    expect(heuristicRoute('we are building a cheaper alternative to notion.so for law firms')).toMatchObject({ route: 'description' });
+  });
   it('makes no LLM call when a rule decides', async () => {
     const { llm, calls } = fakeLLM('{"route":"description"}');
     expect((await routeInput('hi', { llm })).route).toBe('chat');

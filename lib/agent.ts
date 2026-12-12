@@ -2,6 +2,27 @@
 import { getLLM, providerLabel, type ChatMessage, type LLM } from './llm';
 import { TOOLS, runTool } from './tools';
 import { SYSTEM_PROMPT, MAX_STEPS, MAX_CREDITS } from './config';
+import { Run, BudgetExceeded } from './telemetry';
+import { fence, UNTRUSTED_POLICY } from './guard';
+
+const URL_POLICY = 'Only open URLs that appear in the task or in an earlier tool result; to find a page on a site, use list_site_urls first.';
+
+/**
+ * Tools that fetch a URL may only fetch one the agent has seen (in the goal or a tool result), and list_site_urls
+ * only a host it has seen. A page can't make the agent visit an address it made up, e.g. one carrying the brief
+ * in its query string. Returns why a call is refused, or null.
+ */
+export function urlRefusal(name: string, input: Record<string, any>, seen: string): string | null {
+  if (name !== 'read_url' && name !== 'extract' && name !== 'list_site_urls') return null;
+  const url = typeof input?.url === 'string' ? input.url.trim() : '';
+  if (!url) return null; // runTool reports the missing url
+  if (name === 'list_site_urls') {
+    let host = '';
+    try { host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, ''); } catch {}
+    return host && seen.includes(host) ? null : `Refused: ${host || url} has not appeared in the task or any tool result.`;
+  }
+  return seen.includes(url) || seen.includes(url.replace(/\/$/, '')) ? null : `Refused: ${url} has not appeared in the task or any tool result. ${URL_POLICY}`;
+}
 
 export type AgentEvent =
   | { type: 'thinking'; text: string }
@@ -31,13 +52,18 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
   const messages: ChatMessage[] = [{ role: 'user', content: goal }];
   const sources = new Set<string>(opts.sources ?? []);
   let credits = opts.creditsSpent ?? 0;
+  // Every Olostep call reserves its worst-case cost against this ledger before it is sent (lib/telemetry.ts),
+  // so parallel tool calls in one turn can't overshoot the cap.
+  const run = new Run('agent', goal.slice(0, 200), Math.max(0, maxCredits - credits));
+  const system = `${opts.system ?? SYSTEM_PROMPT}\n\n${UNTRUSTED_POLICY} ${URL_POLICY}`;
+  let seen = goal; // text the agent has seen: URLs in it may be opened
   const toolChars = Math.max(1500, Math.floor(llm.contextChars / 6));
 
   for (let step = 1; step <= maxSteps; step++) {
     const lastStep = step === maxSteps;
     const ask = () =>
       llm.chat({
-        system: opts.system ?? SYSTEM_PROMPT,
+        system,
         messages,
         tools: TOOLS,
         // On the last allowed step, forbid tools so the agent must answer.
@@ -72,22 +98,31 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
     const results = await Promise.all(
       res.toolCalls.map(async (t) => {
         if (credits >= maxCredits) {
-          return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0 };
+          return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0, raw: '' };
         }
+        const refused = urlRefusal(t.name, t.input ?? {}, seen);
+        if (refused) return { t, ok: false, summary: refused, content: refused, credits: 0, raw: '' };
         try {
-          const out = await runTool(t.name, t.input ?? {});
-          out.sources.forEach((s) => sources.add(s));
-          // Keep tool results inside the model's request budget (matters on Groq's free tier).
-          const content = out.content.length > toolChars ? `${out.content.slice(0, toolChars)}\n…(truncated)` : out.content;
-          return { t, ok: true, summary: out.summary, content, credits: out.credits };
+          return await run.step('tools', async () => {
+            const out = await runTool(t.name, t.input ?? {});
+            out.sources.forEach((s) => sources.add(s));
+            // Keep tool results inside the model's request budget (matters on Groq's free tier).
+            const raw = out.content.length > toolChars ? `${out.content.slice(0, toolChars)}\n…(truncated)` : out.content;
+            // Web content is untrusted: fenced and filtered like the strategy agents' sources (lib/guard.ts).
+            return { t, ok: true, summary: out.summary, content: fence(`${step}.${t.name}`, t.name, raw), credits: out.credits, raw };
+          });
         } catch (e: any) {
-          return { t, ok: false, summary: `Error: ${e?.message ?? e}`, content: `Tool error: ${e?.message ?? e}`, credits: 0 };
+          if (e instanceof BudgetExceeded) {
+            return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0, raw: '' };
+          }
+          return { t, ok: false, summary: `Error: ${e?.message ?? e}`, content: `Tool error: ${e?.message ?? e}`, credits: 0, raw: '' };
         }
       }),
     );
 
     for (const r of results) {
       credits += r.credits;
+      seen += `\n${r.raw}`;
       yield { type: 'tool_result', id: r.t.id, name: r.t.name, summary: r.summary, credits: r.credits, ok: r.ok };
     }
     messages.push({ role: 'tool', results: results.map((r) => ({ id: r.t.id, name: r.t.name, content: r.content, isError: !r.ok })) });

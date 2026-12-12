@@ -4,6 +4,7 @@
 //   3. One run at a time per user: a lock with a timeout, released when the stream ends. A new run takes the lock over
 //      and the old run stops at its next event, so a run cut off on the client (tab closed, phone asleep) never blocks the next one.
 //   4. Daily credit quota per user AND a global daily cap across all users (protects the account's credits).
+//      A user's first LIMIT_FREE_FAILED_RUNS failed runs a day are free; later ones are charged.
 //      A strategy run's own cap is lowered to what is left today, so a quota can't be overshot by one run.
 // Counters live in MongoDB when MONGODB_URI is set (shared by every server instance), otherwise in memory.
 import { db } from './db';
@@ -16,6 +17,8 @@ export const LIMITS = {
   /** A credit-spending run needs at least this much left today to start. */
   get minCreditsToStart() { return num('LIMIT_MIN_CREDITS_TO_START', 40); },
   get lockSeconds() { return num('LIMIT_LOCK_SECONDS', 360); }, // a bit over the routes' maxDuration (300 s)
+  /** Failed runs a user gets free per day; past that a failed run is charged like any other. */
+  get freeFailedRuns() { return num('LIMIT_FREE_FAILED_RUNS', 2); },
   maxBodyBytes: 64_000,
 };
 
@@ -184,9 +187,11 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
         const spent = finalCredits ?? toolCredits;
         if (spent > 0) {
           const ttl = 2 * 86400;
-          // The global cap always counts real spend, so failing runs can't drain the account unnoticed.
-          // ponytail: a user's failed runs are free; the per-minute rate limit and global cap bound abuse.
-          const userCharge = failed && finalCredits === null ? [] : [s.incr(`credits:${user}:${day()}`, spent, ttl)];
+          // The global cap always counts real spend. A user's first few failed runs a day are free (Try again
+          // resumes them); past that they are charged, so one user's failing inputs can't drain the global cap.
+          const free = failed && finalCredits === null
+            && (await s.incr(`fails:${user}:${day()}`, 1, ttl).catch(() => Infinity)) <= LIMITS.freeFailedRuns;
+          const userCharge = free ? [] : [s.incr(`credits:${user}:${day()}`, spent, ttl)];
           await Promise.all([...userCharge, s.incr(`credits:*:${day()}`, spent, ttl)]).catch(() => {});
         }
         await release();

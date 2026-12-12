@@ -110,8 +110,17 @@ describe('dispatch', () => {
     const strategy = async function* (input: string, opts: any): AsyncGenerator<any> { seen.push([input, opts]); yield { type: 'final', text: 'ok', sources: [], credits: 1, steps: 1 }; };
     await collect(dispatch('analyze cal.com please', { routerLLM: null, strategy: strategy as any }));
     await collect(dispatch('a scheduling tool for dental clinics', { routerLLM: fakeLLM('{"route":"description"}').llm, strategy: strategy as any }));
-    expect(seen[0]).toEqual(['cal.com', { owner: undefined }]);
+    expect(seen[0]).toEqual(['cal.com', { owner: undefined, context: 'analyze cal.com please' }]);
     expect(seen[1]).toEqual(['a scheduling tool for dental clinics', { owner: undefined, description: true }]);
+  });
+  it('reads the site when a description gives it, and keeps the words as context', async () => {
+    const seen: [string, any][] = [];
+    const strategy = async function* (input: string, opts: any): AsyncGenerator<any> { seen.push([input, opts]); yield { type: 'final', text: 'ok', sources: [], credits: 1, steps: 1 }; };
+    const text = 'hey so our site is posthog.com, we do product analytics + session replay + feature flags all in one, mostly sell to startups (seed to series B). churn is happening to mixpanel and amplitude at the bigger accounts. why, and what do we do about it?';
+    // Classifier names the site; with no classifier the heuristic finds it too.
+    await collect(dispatch(text, { routerLLM: fakeLLM('{"route":"description","website":"posthog.com"}').llm, strategy: strategy as any }));
+    await collect(dispatch(text, { routerLLM: null, strategy: strategy as any }));
+    for (const s of seen) expect(s).toEqual(['posthog.com', { owner: undefined, context: text }]);
   });
   it('routes a follow-up to the brief, not the pipeline', async () => {
     const ev = await collect(dispatch('plan idea 1', { brief: fixture.strategy, routerLLM: null, followupLLM: null, strategy: noStrategy as any }));

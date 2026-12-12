@@ -105,6 +105,16 @@ describe('admit', () => {
     expect(((await admit(post({}), 'd@x.com', { spends: true })) as Admitted).creditsLeft).toBe(50); // 300 - 50 failed - 200
   });
 
+  it('charges failed runs past the free allowance, so one user cannot drain the global cap', async () => {
+    vi.stubEnv('LIMIT_FREE_FAILED_RUNS', '1');
+    async function* fails() { yield { type: 'tool_result', credits: 30 } as any; yield { type: 'error', message: 'Could not identify competitors.' } as any; }
+    await drain((await admit(post({}), 'a@x.com', { spends: true }) as Admitted).track(fails())); // free
+    await drain((await admit(post({}), 'a@x.com', { spends: true }) as Admitted).track(fails())); // charged
+    const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    expect(a.creditsLeft).toBe(170);
+    await a.release();
+  });
+
   it('applies a global daily cap across users', async () => {
     const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
     await drain(a.track(spend(150)));

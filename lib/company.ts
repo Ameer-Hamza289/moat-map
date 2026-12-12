@@ -7,6 +7,7 @@ import { runAgent } from './agent';
 import { getLLM, LLMUnavailableError } from './llm';
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
 import { critique } from './critic';
+import { sanitizeUntrusted } from './guard';
 import { COMPANY_SYSTEM_PROMPT, COMPANY_MAX_CREDITS } from './config';
 
 export type Source = { n: number; url: string; title?: string; kind: 'site' | 'news' | 'web' | 'signals'; content: string };
@@ -278,9 +279,11 @@ function writerBrief(company: string, website: string | null, sources: Source[],
   const news = sources.filter((s) => s.kind === 'news' || s.kind === 'web');
   const per = (s: Source) =>
     s.kind === 'site' ? Math.floor((budget * (news.length ? 0.65 : 1)) / Math.max(site.length, 1)) : Math.floor((budget * 0.35) / Math.max(news.length, 1));
-  const blocks = sources
+  const rawBlocks = sources
     .map((s) => `[${s.n}] ${s.kind.toUpperCase()} · ${s.title ?? ''}\nURL: ${s.url}\n${clip(s.content, s.kind === 'signals' ? 1500 : per(s))}`)
     .join('\n\n---\n\n');
+  // The sources are scraped pages: filter instruction-like text before the writer (a tool-using agent) sees it.
+  const blocks = sanitizeUntrusted(rawBlocks).text;
   return `Research this company for a sales prospect report: ${company}${website ? ` (${website})` : ''}.
 
 Below are sources already gathered with Olostep, numbered [1]-[${sources.length}]. Use them first and cite them by number.
