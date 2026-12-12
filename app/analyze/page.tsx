@@ -1,5 +1,5 @@
 import { APP_NAME, EXAMPLE_COMPANIES, EXAMPLE_COMPARISONS, EXAMPLE_STARTUPS } from '@/lib/config';
-import { getLLM, providerLabel } from '@/lib/llm';
+import { getLLM } from '@/lib/llm';
 import { getSession } from '@/lib/auth';
 import ResearchApp from '../ResearchApp';
 
@@ -8,8 +8,7 @@ export const dynamic = 'force-dynamic'; // read LLM_PROVIDER / keys at request t
 export default async function Page({ searchParams }: { searchParams: Promise<{ startup?: string; mode?: string }> }) {
   const { startup, mode } = await searchParams;
   const session = await getSession();
-  const llm = getLLM();
-  const writer = llm ? `${providerLabel(llm.provider)} (${llm.model})` : 'Olostep Answers (no LLM key)';
+  const llm = getLLM(); // only whether one is set: provider and model names stay off the page
   return (
     <main className="mx-auto max-w-[1120px] px-5 pt-6 pb-16">
       <header className="mb-6">
@@ -26,11 +25,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
         <h1 className="mt-11 font-[family-name:var(--font-display)] text-4xl leading-[1.05] font-bold tracking-tight sm:text-[40px]">
           Who&apos;s eating your <em className="text-[#1D9BF0] not-italic">lunch</em>?
         </h1>
-        <p className="mt-2.5 max-w-[560px] text-[#0A1F33]/55">Give it your startup&apos;s site. An LLM plans the research, Olostep reads the live web, and the LLM turns it into a cited brief.</p>
+        <p className="mt-2.5 max-w-[560px] text-[#0A1F33]/55">Give it your startup&apos;s site. The agent plans the research, reads the live web, and turns it into a cited brief.</p>
       </header>
-      <ResearchApp examples={EXAMPLE_COMPANIES} compareExamples={EXAMPLE_COMPARISONS} strategyExamples={EXAMPLE_STARTUPS} writer={writer} initialStartup={startup} initialMode={mode === 'one' ? 'one' : 'strategy'} />
+      <ResearchApp examples={EXAMPLE_COMPANIES} compareExamples={EXAMPLE_COMPARISONS} strategyExamples={EXAMPLE_STARTUPS} hasLlm={!!llm} initialStartup={startup} initialMode={mode === 'one' ? 'one' : 'strategy'} />
       <footer className="mt-10 font-[family-name:var(--font-mono)] text-xs text-[#0A1F33]/55">
-        Web data by Olostep (searches, maps, scrapes, Answers, llm_extract) · writing by {llm ? providerLabel(llm.provider) : 'Olostep Answers'}
+        Every claim links to its source.
       </footer>
     </main>
   );

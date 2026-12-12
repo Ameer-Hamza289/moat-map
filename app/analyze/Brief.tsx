@@ -317,7 +317,7 @@ export default function Brief({ final, onCopy, onDownload, copied }: { final: St
           {has.has('sources') && <Section id="sources"><Sources sources={final.sources} /></Section>}
 
           <footer className={`${mono} mt-14 border-t ${rule} pt-4 text-[11px] text-[#0A1F33]/50`}>
-            {quality.kept} claims kept · {quality.dropped} dropped by the check step · {cost.olostepCalls} Olostep calls · {cost.llmCalls} LLM calls
+            {quality.kept} claims kept · {quality.dropped} dropped by the check step · {cost.olostepCalls} web calls · {cost.llmCalls} analysis steps
           </footer>
         </div>
       </article>

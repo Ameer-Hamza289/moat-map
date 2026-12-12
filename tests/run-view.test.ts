@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { deriveRun, TOOL_INFO, type Step } from '../app/analyze/run-view';
+import { deriveRun, publicError, FALLBACK_NOTE, TOOL_INFO, type Step } from '../app/analyze/run-view';
 import RunView from '../app/analyze/RunView';
 
 const call = (id: string, name: string, input: unknown = {}, ok?: boolean): Step =>
@@ -27,7 +27,8 @@ describe('TOOL_INFO', () => {
     expect(TOOL_INFO.quick_answer.endpoint).toBe('/v1/answers');
     for (const n of ['news_search', 'web_search']) expect(TOOL_INFO[n].endpoint).toBe('/v1/searches');
     for (const n of ['extract', 'hiring_signals']) expect(TOOL_INFO[n].endpoint).toBe('/v1/scrapes');
-    for (const n of ['profile_product', 'gap_analysis', 'plan_implementation', 'compare', 'synthesize']) expect(TOOL_INFO[n]).toMatchObject({ actor: 'llm', endpoint: 'LLM' });
+    for (const n of ['profile_product', 'gap_analysis', 'plan_implementation', 'compare']) expect(TOOL_INFO[n]).toMatchObject({ actor: 'llm', endpoint: 'LLM' });
+    expect(TOOL_INFO.synthesize).toMatchObject({ actor: 'olostep', endpoint: '/v1/answers' });
     expect(TOOL_INFO.research_competitor).toMatchObject({ actor: 'both', endpoint: '/v1/scrapes', stage: 'research' });
     expect(TOOL_INFO.mine_complaints).toMatchObject({ actor: 'both', endpoint: '/v1/searches', stage: 'complaints' });
     expect(TOOL_INFO.critic).toMatchObject({ actor: 'code', endpoint: 'check' });
@@ -45,7 +46,7 @@ describe('deriveRun', () => {
     expect(v.creditCap).toBe(250);
     expect(v.olostepCalls).toBe(5);
     expect(v.llmCalls).toBe(3);
-    expect(v.caption).toMatch(/^Olostep/);
+    expect(v.caption).toMatch(/^Web · /);
     expect(v.stages[4].actors).toEqual(['llm']);
   });
   it('stopped run', () => {
@@ -62,7 +63,7 @@ describe('deriveRun', () => {
   });
   it('routes LLM fallback notices to the last stage', () => {
     const v = deriveRun([...mid, text('LLM provider unavailable, so "x" ran on Olostep')], { strategy: true, running: true });
-    expect(v.stages[2].fallbacks).toHaveLength(1);
+    expect(v.stages[2].fallbacks).toEqual([FALLBACK_NOTE]);
     expect(v.notes).toEqual([]);
   });
   it('strategy notes keep only notices', () => {
@@ -80,37 +81,74 @@ describe('deriveRun', () => {
     expect(v.notes).toEqual(['hello']);
     expect(v.creditCap).toBeNull();
   });
+  it('research loop with an LLM: relay stays on the LLM between calls', () => {
+    const steps = [call('a', 'web_search', { query: 'x' }, true)];
+    const on = deriveRun(steps, { strategy: false, running: true });
+    expect(on.active).toBe('llm');
+    expect(on.caption).toBe('Analysis · reading results and writing the report');
+    const off = deriveRun(steps, { strategy: false, running: true, llm: false });
+    expect(off.active).toBeNull();
+    expect(off.caption).toBeNull();
+    expect(deriveRun(steps, { strategy: false, running: false }).active).toBeNull();
+  });
   it('target strips scheme and www', () => {
     const v = deriveRun([call('a', 'read_url', { url: 'https://www.calendly.com/pricing' })], { strategy: false, running: true });
     expect(v.calls[0].target).toBe('calendly.com/pricing');
-    expect(v.caption).toBe('Olostep · Reading page calendly.com/pricing');
+    expect(v.caption).toBe('Web · Reading page calendly.com/pricing');
+    expect(v.calls[0].verb).toBe('Read');
   });
 });
 
 describe('RunView', () => {
   const props = (o: object = {}) => ({
     view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
-    writer: 'Groq (gpt-oss-120b)', sources: 9, input: 'cal.com', done: false, collapsed: false, onToggle() {}, ...o,
+    sources: 9, input: 'cal.com', done: false, collapsed: false, onToggle() {}, ...o,
   });
   it('renders stages, actors, calls and the meter mid-run', () => {
     const html = renderToString(createElement(RunView, props()));
     for (const l of ['Read your site', 'Find your competitors', 'Research each competitor', 'Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).toContain(l);
-    for (const t of ['Olostep', 'LLM', '/v1/scrapes', 'of 250 credits']) expect(html).toContain(t);
+    for (const t of ['Web', 'Analysis', '>Read<', 'of 250 credits']) expect(html).toContain(t);
     expect(html).toContain('aria-label="Who is working right now"');
   });
   it('collapses to one summary line when done', () => {
     const html = renderToString(createElement(RunView, props({
       running: false, done: true, collapsed: true, finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
     })));
-    expect(html).toContain('41 Olostep calls · 9 LLM calls · 118 credits · 2m 41s');
+    expect(html).toContain('41 web calls · 9 analysis steps · 118 credits · 2m 41s');
     expect(html).not.toContain('Read your site');
     expect(html).toContain('Show steps');
-    expect(html).not.toContain('every claim links to a page'); // folded: compact meter, no tall side column
+    expect(html).not.toContain('each one links to its source'); // folded: compact meter, no tall side column
   });
   it('research run can fold its steps again after reopening them', () => {
     const view = deriveRun([call('a', 'web_search', { query: 'x' }, true)], { strategy: false, running: false });
     const html = renderToString(createElement(RunView, props({ view, running: false, done: true, collapsed: false })));
     expect(html).toContain('Hide steps');
-    expect(html).toContain('POST /v1/searches');
+    expect(html).toContain('>Search<');
+  });
+});
+
+describe('no vendor names on screen', () => {
+  const vendor = /Olostep|LLM|Groq|\/v1\//;
+  const base = { running: true, elapsedMs: 1000, credits: 5, sources: 2, input: 'cal.com', done: false, collapsed: false, onToggle() {} };
+  it('RunView mid-run and done render no vendor words', () => {
+    const noisy: Step[] = [
+      ...mid,
+      text('LLM provider unavailable, so "x" ran on Olostep (llm_extract / Answers) instead.'),
+      { kind: 'tool', id: 'g', name: 'gap_analysis', input: {}, summary: 'Comparison written by Groq', credits: 0, ok: true },
+    ];
+    const live = renderToString(createElement(RunView, { ...base, view: deriveRun(noisy, { strategy: true, running: true }) }));
+    expect(live).not.toMatch(vendor);
+    const done = renderToString(createElement(RunView, {
+      ...base, running: false, done: true, collapsed: false, view: deriveRun(noisy, { strategy: true, running: false }),
+      finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
+    }));
+    expect(done).not.toMatch(vendor);
+  });
+  it('publicError swaps provider and vendor names', () => {
+    expect(publicError('Groq declined this request.')).toBe('The analysis service declined this request.');
+    expect(publicError('Claude: timeout after 120000 ms')).toBe('The analysis service: timeout after 120000 ms');
+    expect(publicError('Could not read x. Progress is saved (completed: site); resume with {"resume":"abc"}.')).toBe('Could not read x');
+    expect(publicError('Plan: read its key pages with Olostep, then Olostep Answers writes a cited report.')).not.toMatch(vendor);
+    expect(publicError('Could not read cal.com.')).toBe('Could not read cal.com.');
   });
 });

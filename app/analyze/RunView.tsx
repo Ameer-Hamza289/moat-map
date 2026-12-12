@@ -1,5 +1,5 @@
 'use client';
-// Live run view: the LLM ⇄ Olostep relay, stages with their calls, and a credit meter.
+// Live run view: the Analysis ⇄ Web relay (no vendor names on screen), stages with their calls, and a credit meter.
 import type { CallView, RunView as View, StageView } from './run-view';
 import { duration } from './Brief';
 
@@ -46,23 +46,23 @@ function Chip({ actor }: { actor: string }) {
   if (actor === 'code') return null;
   const tags = actor === 'both' ? ['olostep', 'llm'] : [actor];
   return tags.map((t) => (
-    <span key={t} className={`${mono} rounded-md px-1.5 py-px text-[10.5px] ${t === 'olostep' ? 'bg-[#1D9BF0]/10 text-[#0B3A5E]' : 'bg-[#F2A33A]/15 text-[#8a5410]'}`}>{t === 'olostep' ? 'Olostep' : 'LLM'}</span>
+    <span key={t} className={`${mono} rounded-md px-1.5 py-px text-[10.5px] ${t === 'olostep' ? 'bg-[#1D9BF0]/10 text-[#0B3A5E]' : 'bg-[#F2A33A]/15 text-[#8a5410]'}`}>{t === 'olostep' ? 'Web' : 'Analysis'}</span>
   ));
 }
 
 function StatusIcon({ status }: { status: StageView['status'] }) {
   const base = 'grid size-[18px] place-items-center rounded-full text-[11px]';
-  if (status === 'done') return <span aria-label="done" className={`${base} bg-[#1D9BF0] text-white`}>✓</span>;
-  if (status === 'working') return <span aria-label="working" className={`${base} rv-spin border-2 border-[#1D9BF0] border-t-transparent`} />;
-  if (status === 'failed') return <span aria-label="failed" className={`${base} bg-[#F2A33A] text-white`}>✕</span>;
-  if (status === 'stopped') return <span aria-label="stopped" className="mx-[3px] size-3 rounded-[2px] bg-[#0A1F33]/40" />;
-  return <span aria-label="waiting" className={`${base} border-[1.5px] border-dashed border-[#0B3A5E]/30`} />;
+  if (status === 'done') return <span role="img" aria-label="done" className={`${base} bg-[#1D9BF0] text-white`}>✓</span>;
+  if (status === 'working') return <span role="img" aria-label="working" className={`${base} rv-spin border-2 border-[#1D9BF0] border-t-transparent`} />;
+  if (status === 'failed') return <span role="img" aria-label="failed" className={`${base} bg-[#F2A33A] text-white`}>✕</span>;
+  if (status === 'stopped') return <span role="img" aria-label="stopped" className="mx-[3px] size-3 rounded-[2px] bg-[#0A1F33]/40" />;
+  return <span role="img" aria-label="waiting" className={`${base} border-[1.5px] border-dashed border-[#0B3A5E]/30`} />;
 }
 
 function endpoint(c: CallView) {
-  if (c.endpoint === 'LLM') return { text: `LLM · ${c.name.replace(/_/g, ' ')}`, cls: 'text-[#8a5410]' };
-  if (c.endpoint.startsWith('/v1/')) return { text: `POST ${c.endpoint}`, cls: 'text-[#0B3A5E]' };
-  return { text: c.endpoint, cls: muted };
+  if (c.endpoint === 'LLM') return { text: c.verb, cls: 'text-[#8a5410]' };
+  if (c.endpoint.startsWith('/v1/')) return { text: c.verb, cls: 'text-[#0B3A5E]' };
+  return { text: c.verb, cls: muted };
 }
 
 function Result({ c }: { c: CallView }) {
@@ -110,7 +110,7 @@ function Stage({ s }: { s: StageView }) {
   const wait = s.status === 'waiting';
   return (
     <li className={`border-b ${rule}`}>
-      <details open={s.status === 'working' || undefined}>
+      <details open={s.status === 'working' || s.status === 'stopped' || s.status === 'failed' || undefined}>
         <summary className={`rv-sum grid cursor-pointer grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 py-3.5 ${focus}`}>
           <StatusIcon status={s.status} />
           <span className="min-w-0">
@@ -126,10 +126,10 @@ function Stage({ s }: { s: StageView }) {
   );
 }
 
-export default function RunView({ view, running, elapsedMs, credits, finalCost, writer, sources, input, done, collapsed, onToggle }: {
+export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, input, done, collapsed, onToggle }: {
   view: View; running: boolean; elapsedMs: number; credits: number;
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
-  writer: string; sources: number; input: string; done: boolean; collapsed: boolean; onToggle: () => void;
+  sources: number; input: string; done: boolean; collapsed: boolean; onToggle: () => void;
 }) {
   const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
@@ -143,20 +143,20 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
   const C = 150.8; // 2πr, r = 24
 
   const kv: [string, string][] = [
-    ['Elapsed', clock(ms)], ['Olostep calls', String(olostep)], ['LLM calls', String(llm)],
-    ['Sources so far', String(sources)], ['Reasoning', writer],
+    ['Elapsed', clock(ms)], ['Web calls', String(olostep)], ['Analysis steps', String(llm)],
+    ['Sources so far', String(sources)],
   ];
 
   return (
     <section className={`grid gap-6 ${folded ? '' : 'lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-12'}`}>
       <style>{CSS}</style>
       <div className="min-w-0">
-        <div aria-label="Who is working right now" className={`flex items-center border-b ${rule} pt-[18px] pb-[22px]`}>
+        <div role="group" aria-label="Who is working right now" className={`flex items-center border-b ${rule} pt-[18px] pb-[22px]`}>
           <Node ic="you" title="Your input" sub={input} on={false} />
           <Edge on={false} />
-          <Node ic="LLM" title={writer.split(' (')[0]} sub="plans · writes" on={active === 'llm'} />
+          <Node ic="✳" title="Analysis" sub="plans · writes" on={active === 'llm'} />
           <Edge on={active !== null} back={active === 'llm'} />
-          <Node ic="◎" title="Olostep" sub="reads the web" on={active === 'olostep'} />
+          <Node ic="◎" title="Web" sub="reads pages" on={active === 'olostep'} />
           <Edge on={false} />
           <Node ic="¶" title="Brief" sub="cited" on={done} />
         </div>
@@ -171,7 +171,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
           <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} py-3.5 text-sm`}>
             <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : ` · ${view.calls.length} steps`}</span>
             <span className={`${mono} flex flex-wrap items-center gap-x-2 text-xs ${muted}`}>
-              <span>{`${olostep} Olostep calls · ${llm} LLM calls · ${cr} credits · ${duration(ms)}`}</span>
+              <span>{`${olostep} web calls · ${llm} analysis steps · ${cr} credits · ${duration(ms)}`}</span>
               <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`${focus} text-[#1D9BF0] hover:underline`}>{collapsed ? 'Show steps' : 'Hide steps'}</button>
             </span>
           </div>
@@ -207,7 +207,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
             ))}
           </dl>
         </div>
-        {!folded && <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Olostep does all web reading. The LLM only plans and writes from what Olostep returned, so every claim links to a page.</p>}
+        {!folded && <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Every claim comes from a page the agent read, so each one links to its source.</p>}
       </aside>
     </section>
   );

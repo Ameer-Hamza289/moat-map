@@ -5,7 +5,7 @@ import type { AgentEvent } from '@/lib/agent';
 import type { StrategyFinal } from '@/lib/strategy';
 import Brief from './analyze/Brief';
 import RunView from './analyze/RunView';
-import { deriveRun, type Step } from './analyze/run-view';
+import { deriveRun, publicError, type Step } from './analyze/run-view';
 import { Message, MessageContent, MessageResponse, MessageActions, MessageAction } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai-elements/sources';
@@ -23,9 +23,9 @@ const PLACEHOLDER: Record<Mode, string> = {
 const ENDPOINT: Record<Mode, string> = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' };
 const MODES: [Mode, string][] = [['strategy', 'Analyze my startup'], ['one', 'Research a company'], ['compare', 'Compare two']];
 const ESTIMATE: Record<Mode, string> = {
-  strategy: 'About 2–4 minutes · ~120 Olostep credits',
-  one: 'About 1 minute · up to 100 Olostep credits',
-  compare: 'About 2 minutes · up to 200 Olostep credits',
+  strategy: 'About 2–4 minutes · ~120 credits',
+  one: 'About 1 minute · up to 100 credits',
+  compare: 'About 2 minutes · up to 200 credits',
 };
 
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -36,7 +36,7 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const field = `w-full rounded-lg border ${rule} bg-white px-3 py-2 text-sm outline-none focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/12`;
 const inkBtn = `rounded-xl bg-[#0A1F33] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A1F33]/90 disabled:opacity-40 ${focus}`;
 
-export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
+export default function ResearchApp({ examples, compareExamples, strategyExamples, hasLlm, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; hasLlm: boolean; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
   const [company, setCompany] = useState('');
   const [mode, setMode] = useState<Mode>(initialMode ?? 'strategy');
   const [companyB, setCompanyB] = useState('');
@@ -79,7 +79,8 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     if (!c.trim() || running || (compare && !b?.trim())) return;
     setCompany(c);
     setSteps([]); setFinal(null); setError(null); setCredits(0); setEmail(null); setEmailError(null); setTab(0); setRunning(true);
-    lastRun.current = { mode: m, a: c, b }; setRunMode(m); setStartedAt(Date.now()); setElapsedMs(0); setCollapsed(false);
+    const start = Date.now();
+    lastRun.current = { mode: m, a: c, b: compare ? b : undefined }; setRunMode(m); setStartedAt(start); setElapsedMs(0); setCollapsed(false);
     const ac = new AbortController();
     abortRef.current = ac;
     try {
@@ -102,8 +103,9 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
         for (const line of lines) if (line.trim()) handle(JSON.parse(line));
       }
     } catch (e: any) {
-      if (e?.name !== 'AbortError') setError(e?.message ?? String(e));
+      if (e?.name !== 'AbortError') setError(publicError(e?.message ?? String(e)));
     } finally {
+      setElapsedMs(Date.now() - start);
       setRunning(false);
     }
   }
@@ -126,7 +128,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
         setCollapsed(true);
         break;
       case 'error':
-        setError(e.message);
+        setError(publicError(e.message)); // drops vendor names and the API resume hint (Try again starts fresh)
         break;
     }
   }
@@ -149,7 +151,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
       if (!res.ok) throw new Error(j?.error ?? `Request failed: ${res.status}`);
       setEmail(j);
     } catch (e: any) {
-      setEmailError(e?.message ?? String(e));
+      setEmailError(publicError(e?.message ?? String(e)));
     } finally {
       setEmailBusy(false);
     }
@@ -157,7 +159,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
 
   const isStrategy = !!final && 'strategy' in final;
   const thinking = steps.filter((s) => s.kind === 'thinking').map((s) => (s as { text: string }).text).join('\n\n');
-  const view = deriveRun(steps, { strategy: runMode === 'strategy', running });
+  const view = deriveRun(steps, { strategy: runMode === 'strategy', running, llm: hasLlm });
   const finalCost = final && 'strategy' in final ? (final as StrategyFinal).strategy.cost : undefined;
   const seen = final ? final.sources.length : new Set(view.calls.filter((c) => c.status === 'done' && (c.input as any)?.url).map((c) => (c.input as any).url)).size;
   const submitLabel = mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research';
@@ -236,13 +238,13 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
             >{t.label}</button>
           ))}
         </div>
-        <p className={`mt-2.5 text-xs ${muted}`}>{ESTIMATE[mode]} · reasoning by {writer}</p>
+        <p className={`mt-2.5 text-xs ${muted}`}>{ESTIMATE[mode]}</p>
       </div>
 
       {(running || steps.length > 0) && (
         <RunView
           view={view} running={running} elapsedMs={elapsedMs} credits={credits} finalCost={finalCost}
-          writer={writer} sources={seen} input={lastRun.current?.a ?? company} done={!!final} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+          sources={seen} input={lastRun.current ? [lastRun.current.a, lastRun.current.b].filter(Boolean).join(' vs ') : company} done={!!final} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
         />
       )}
 
@@ -271,7 +273,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
               <div role="tablist" className={`flex gap-5 border-b ${rule}`}>
                 {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => (
                   <button
-                    key={t + i} type="button" role="tab" aria-selected={tab === i} onClick={() => { setTab(i); setEmail(null); }}
+                    key={t + i} type="button" role="tab" aria-selected={tab === i} onClick={() => { setTab(i); setEmail(null); setEmailError(null); }}
                     className={`-mb-px border-b-2 pb-2 text-sm ${focus} ${tab === i ? 'border-[#1D9BF0] font-semibold text-[#0A1F33]' : `border-transparent ${muted} hover:text-[#0A1F33]`}`}
                   >{t}</button>
                 ))}
@@ -286,7 +288,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
                 <MessageAction label="Download" tooltip="Download .md" onClick={download}><DownloadIcon className="size-4" /></MessageAction>
               </MessageActions>
             </Message>
-            <p className={`${mono} text-xs ${muted}`}>{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
+            <p className={`${mono} text-xs ${muted}`}>{final.steps} steps · {final.credits} credits · {final.sources.length} sources</p>
             {sources && sources.length > 0 && (
               <Sources>
                 <SourcesTrigger count={sources.length} />
@@ -312,7 +314,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
                 <pre className={`rounded-lg border ${rule} bg-white p-3 font-sans text-sm whitespace-pre-wrap`}>{email.body}</pre>
                 <div className="flex items-center gap-3">
                   <button type="button" className={`rounded-lg border ${rule} bg-white px-3 py-1.5 text-sm hover:bg-[#F3F9FE] ${focus}`} onClick={() => { navigator.clipboard.writeText(`Subject: ${email.subject}\n\n${email.body}`); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</button>
-                  <span className={`text-xs ${muted}`}>by {email.writer}{email.credits ? ` · ${email.credits} credits` : ''}</span>
+                  <span className={`text-xs ${muted}`}>{email.credits ? `${email.credits} credits` : ''}</span>
                 </div>
               </div>
             )}
