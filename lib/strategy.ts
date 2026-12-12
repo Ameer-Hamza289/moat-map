@@ -19,7 +19,7 @@ import { Run, type CostReport } from './telemetry';
 import { validate, ProfileSchema, CompetitorExtractSchema, ComplaintsSchema, AnalysisSchema, PlansSchema } from './schemas';
 import { normalizeUrl, nameFromHost, looksLikeUrl, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
 import { normalizeCitations } from './critic';
-import { competitorHistory, forecast, backtest, resolve, loadLedger, saveLedger, chain, ledgerStats, type CompetitorHistory, type TimeMachine } from './timemachine';
+import { competitorHistory, forecast, backtest, resolve, when, loadLedger, saveLedger, chain, ledgerStats, type CompetitorHistory, type TimeMachine } from './timemachine';
 
 const N_COMPETITORS = Number(process.env.STRATEGY_COMPETITORS ?? 3);
 const MAX_CREDITS = Number(process.env.STRATEGY_MAX_CREDITS ?? 250);
@@ -923,7 +923,7 @@ export function renderTimeMachine(tm: TimeMachine, cite: (ids: (number | undefin
   for (const h of tm.histories) {
     if (!h.pages.length) { L.push(`**${h.competitor}**: ${h.note ?? 'no archived versions found'}.`); continue; }
     L.push(`**${h.competitor}** (${h.pages.length} archived versions, ${h.pages[0].at} to ${h.pages.at(-1)!.at})`);
-    L.push(h.events.length ? h.events.map((e) => `- ${e.at}: ${e.what} ${cite([e.n])}`).join('\n') : '- No tracked changes between versions.');
+    L.push(h.events.length ? h.events.map((e) => `- ${when(e)}: ${e.what} ${cite([e.n])}`).join('\n') : '- No tracked changes between versions.');
   }
   if (tm.forecast.length) {
     L.push('### Predicted next moves');

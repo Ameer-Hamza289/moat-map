@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addMonths, archiveUrl, asOf, backtest, brier, chain, diffPages, forecast, newSections, pickSnapshots,
-  readPage, verifyChain, judgeOutcome, planNames, amount, pickHeadline, type ArchivedPage, type CompetitorHistory, type Prediction,
+  readPage, verifyChain, judgeOutcome, planNames, amount, pickHeadline, when, type ArchivedPage, type CompetitorHistory, type Prediction,
 } from '../lib/timemachine';
 import type { LLM } from '../lib/llm';
 
@@ -144,7 +144,7 @@ describe('backtest', () => {
     };
     h.events = diffPages(h.pages);
     const llm = fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises the price again', by: '2026-08', probability: 0.8, evidence: [2] }] }));
-    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', evidence: user.match(/(E\d+) \(2026-06-01\) CHANGE: Pricing page prices changed/)![1], why: 'Price went to $19.' }] }));
+    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', evidence: user.match(/(E\d+) \(2026-06-01\) CHANGE[^:]*: Pricing page prices changed/)![1], why: 'Price went to $19.' }] }));
     const b = await backtest(llm, judge, [h], { today: '2026-12-12', months: 12, validIds: new Set([1, 2, 3]) });
     expect(b!.cutoff).toBe('2025-12-12');
     expect(llm.seen[0]).toContain('$15');
@@ -182,8 +182,24 @@ describe('judgeOutcome (checked in code)', () => {
   });
   it('needs a passed deadline and a version from before it for a miss', () => {
     expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E2' }, items, '2026-12-12').status).toBe('miss');
-    expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E3' }, items, '2026-12-12').status).toBe('open');
+    expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E3' }, items, '2026-12-12').status).toBe('open'); // a change can't prove a miss
     expect(judgeOutcome({ ...p, by: '2027-03' }, { outcome: 'miss', evidence: 'E2' }, items, '2026-12-12').status).toBe('open');
+  });
+});
+
+describe('miss from the first version after the deadline', () => {
+  it('scores a miss when a later version still lacks the change, and shows date ranges for sparse versions', () => {
+    const p: Prediction = { id: 'y', competitor: 'Rival', claim: 'Drops the $12 plan', by: '2025-09', probability: 0.6, signals: [], evidence: [1], made_at: '', data_cutoff: '2025-06-12', status: 'open' };
+    const r = judgeOutcome(p, { outcome: 'miss', evidence: 'E1' }, [{ id: 'E1', at: '2026-01-24', text: 'pricing page: prices $12, $20' }], '2026-12-12');
+    expect(r.status).toBe('miss');
+    expect(r.resolution).toContain('Still not there after the deadline');
+    expect(when({ since: '2023-01-07', at: '2025-05-30' })).toBe('between 2023-01-07 and 2025-05-30');
+    expect(when({ since: '2025-05-01', at: '2025-05-30' })).toBe('2025-05-30');
+  });
+  it('leaves a late-seen change unclear when the previous version predates the deadline', () => {
+    const p: Prediction = { id: 'z', competitor: 'Rival', claim: 'Adds AI', by: '2025-09', probability: 0.6, signals: [], evidence: [1], made_at: '', data_cutoff: '2025-06-12', status: 'open' };
+    const items = [{ id: 'E1', at: '2026-01-24', text: 'CHANGE (between 2025-07-01 and 2026-01-24): Starts mentioning AI', change: true }];
+    expect(judgeOutcome(p, { outcome: 'hit', evidence: 'E1' }, items, '2026-12-12').status).toBe('open');
   });
 });
 

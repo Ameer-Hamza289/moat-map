@@ -35,7 +35,8 @@ export type ArchivedPage = {
   competitor: string; kind: PageKind; url: string; at: string; archiveUrl: string;
   headline: string; prices: string[]; plans: string[]; free: boolean; terms: string[]; n?: number;
 };
-export type TimelineEvent = { competitor: string; at: string; kind: 'price' | 'free_tier' | 'headline' | 'plans' | 'term' | 'paths'; what: string; archiveUrl: string; n?: number };
+/** `since` is the date of the previous version: the change happened somewhere between `since` and `at`. */
+export type TimelineEvent = { competitor: string; at: string; since?: string; kind: 'price' | 'free_tier' | 'headline' | 'plans' | 'term' | 'paths'; what: string; archiveUrl: string; n?: number };
 export type CompetitorHistory = { competitor: string; website: string; pages: ArchivedPage[]; events: TimelineEvent[]; newPaths: { from: string; to: string; paths: string[]; archiveUrl: string; n?: number } | null; note?: string };
 export type Prediction = {
   id: string; competitor: string; claim: string; by: string; probability: number; signals: string[]; evidence: number[];
@@ -168,7 +169,7 @@ export function diffPages(pages: ArchivedPage[]): TimelineEvent[] {
     const list = pages.filter((p) => p.kind === kind && readable(p)).sort((a, b) => a.at.localeCompare(b.at));
     for (let i = 1; i < list.length; i++) {
       const a = list[i - 1], b = list[i];
-      const ev = (k: TimelineEvent['kind'], what: string) => out.push({ competitor: b.competitor, at: b.at, kind: k, what, archiveUrl: b.archiveUrl, n: b.n });
+      const ev = (k: TimelineEvent['kind'], what: string) => out.push({ competitor: b.competitor, at: b.at, since: a.at, kind: k, what, archiveUrl: b.archiveUrl, n: b.n });
       if (kind === 'pricing' && a.prices.length && b.prices.length && a.prices.join() !== b.prices.join()) {
         const added = b.prices.filter((x) => !a.prices.includes(x)), removed = a.prices.filter((x) => !b.prices.includes(x));
         ev('price', `Pricing page prices changed: ${a.prices.join(', ')} → ${b.prices.join(', ')}${added.length ? ` (new: ${added.join(', ')})` : ''}${removed.length ? ` (gone: ${removed.join(', ')})` : ''}`);
@@ -187,6 +188,13 @@ export function diffPages(pages: ArchivedPage[]): TimelineEvent[] {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** "2025-05-30", or "between 2023-01-07 and 2025-05-30" when the versions around a change are over 90 days apart. */
+export function when(e: Pick<TimelineEvent, 'at' | 'since'>): string {
+  if (!e.since) return e.at;
+  const days = (Date.parse(e.at) - Date.parse(e.since)) / 86400000;
+  return days > 90 ? `between ${e.since} and ${e.at}` : e.at;
+}
 
 /** URL path sections (first two segments) present in `cur` but not in `old`: what the competitor built in between. */
 export function newSections(oldUrls: string[], curUrls: string[], max = 15): string[] {
@@ -309,7 +317,7 @@ function historyBlock(h: CompetitorHistory, budget: number): string {
     lh && `Latest homepage (${lh.at}) [${lh.n}]: "${lh.headline}". Mentions: ${lh.terms.join(', ') || 'none of the watched terms'}`,
     lp && `Latest pricing page (${lp.at}) [${lp.n}]: prices ${lp.prices.join(', ') || 'none shown'}; plans ${lp.plans.join(', ') || '?'}; free plan: ${lp.free ? 'yes' : 'no'}`,
     `Changes over time, oldest first:`,
-    ...h.events.map((e) => `- ${e.at} [${e.n ?? '?'}] ${e.what}`),
+    ...h.events.map((e) => `- ${when(e)} [${e.n ?? '?'}] ${e.what}`),
   ].filter(Boolean).join('\n');
   return lines.slice(0, budget);
 }
@@ -414,7 +422,7 @@ export function evidenceAfter(h: CompetitorHistory, cutoff: string): EvidenceIte
     ...h.pages.filter((p) => p.at > cutoff).map((p) => ({ at: p.at, text: p.kind === 'pricing'
       ? `pricing page: prices ${p.prices.join(', ') || 'none shown'}; plans ${p.plans.join(', ') || '?'}; free plan ${p.free ? 'yes' : 'no'}; mentions ${p.terms.join(', ') || 'none of the watched terms'}`
       : `homepage: headline "${p.headline}"; mentions ${p.terms.join(', ') || 'none of the watched terms'}` })),
-    ...h.events.filter((e) => e.at > cutoff).map((e) => ({ at: e.at, text: `CHANGE: ${e.what}`, change: true })),
+    ...h.events.filter((e) => e.at > cutoff).map((e) => ({ at: e.at, text: `CHANGE (${when(e)}): ${e.what}`, change: true })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   return items.map((x, i) => ({ id: `E${i + 1}`, ...x }));
 }
@@ -443,7 +451,7 @@ export async function resolve(judge: LLM, preds: Prediction[], after: Competitor
 The evidence is a numbered list (E1, E2...) of archived versions and changes, each with its date. Use only that list, never outside knowledge.
 For each prediction:
 - "hit": one CHANGE item shows the predicted change happening. Put that item's id in "evidence". A version that merely shows the state is not enough: the thing may have existed before the forecast.
-- "miss": the deadline has passed and the latest item on or before the deadline shows it had not happened. Put that item's id in "evidence".
+- "miss": the deadline has passed and a version from on or after the deadline still does not show it (the first version after the deadline is best). Put that version's id in "evidence".
 - "unclear": anything else, including no item from before the deadline.
 Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "evidence": "E<n>", "why": string}]}.
 ${UNTRUSTED_POLICY}`;
@@ -477,10 +485,13 @@ export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'uncl
     // A hit must be a change after the forecast, not a state that may already have existed before it.
     if (!item.change) return unclear;
     if (item.at.slice(0, 7) <= p.by) return { ...p, status: 'hit', resolved_at: today, resolution: cited };
+    // The change was first seen after the deadline, but the previous version was from before it: it may have been on time.
+    if (/^CHANGE \(between (\d{4}-\d{2})/.test(item.text) && item.text.match(/^CHANGE \(between (\d{4}-\d{2})/)![1] <= p.by) return unclear;
     return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened after the ${p.by} deadline. ${cited}` } : unclear;
   }
-  if (!due || item.at.slice(0, 7) > p.by) return unclear;
-  return { ...p, status: 'miss', resolved_at: today, resolution: `Not there by the deadline. Latest version checked, ${cited}` };
+  // A miss cites a version (a state), ideally the first one after the deadline: the change still isn't there.
+  if (!due || item.change) return unclear;
+  return { ...p, status: 'miss', resolved_at: today, resolution: `${item.at.slice(0, 7) > p.by ? 'Still not there after the deadline' : 'Not there by the deadline'}. Version checked, ${cited}` };
 }
 
 /** Mean squared error of the probabilities against outcomes (0 is perfect, 0.25 is always saying 50%). */

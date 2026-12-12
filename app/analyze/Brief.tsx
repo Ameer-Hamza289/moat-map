@@ -230,7 +230,7 @@ function History({ h }: { h: CompetitorHistory }) {
         <ol className="mt-4 space-y-1.5 text-[15px]">
           {h.events.map((e, k) => (
             <li key={k} className={`flex gap-3 ${e.at > at ? 'opacity-40' : ''}`}>
-              <span className={`${mono} w-20 shrink-0 text-xs leading-6 ${muted}`}>{e.at}</span>
+              <span className={`${mono} w-20 shrink-0 text-xs leading-6 ${muted}`} title={e.since ? `Between ${e.since} and ${e.at}` : undefined}>{e.since && Date.parse(e.at) - Date.parse(e.since) > 90 * 86400000 ? `${e.since.slice(0, 7)}–${e.at.slice(0, 7)}` : e.at}</span>
               <span className="min-w-0 break-words">{e.what}<Cites ns={e.n ? [e.n] : []} /></span>
             </li>
           ))}
