@@ -11,7 +11,8 @@
     "test": "vitest run",
     "eval": "tsx --env-file-if-exists=.env.local scripts/eval.ts",
     "timemachine": "tsx --env-file-if-exists=.env.local scripts/timemachine.ts",
-    "eval:routing": "tsx --env-file-if-exists=.env.local scripts/eval-routing.ts"
+    "eval:routing": "tsx --env-file-if-exists=.env.local scripts/eval-routing.ts",
+    "seed:admin": "tsx --env-file-if-exists=.env.local scripts/seed-admin.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

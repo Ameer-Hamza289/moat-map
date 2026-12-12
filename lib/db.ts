@@ -2,7 +2,15 @@
 import { MongoClient, type Db } from 'mongodb';
 
 export type ChatDoc = { _id: string; email: string; title: string; turns: unknown[]; createdAt: Date; updatedAt: Date };
-export type UserDoc = { _id: string; notion?: string | null }; // _id = email; notion = sealed tokens (lib/notion)
+export type UserRole = 'admin' | 'user';
+export type UserDoc = {
+  _id: string; // email
+  notion?: string | null; // sealed tokens (lib/notion)
+  passwordHash?: string; // scrypt$salt$hash (email/password accounts)
+  role?: UserRole;
+  createdAt?: Date;
+  updatedAt?: Date;
+};
 export const FEEDBACK_TYPES = ['bug', 'enhancement', 'feature', 'other'] as const;
 export type FeedbackDoc = { email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string; createdAt: Date };
 export type ChatSummary = { id: string; title: string; updatedAt: string };
