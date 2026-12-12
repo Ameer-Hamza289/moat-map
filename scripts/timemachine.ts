@@ -48,7 +48,7 @@ async function main() {
     const fallback = judge.model !== llm.model ? judge : getLLM('worker', 1);
     const errors: string[] = [];
     out.forecast = await run.step('forecast', () => forecast(llm, hs, { asOf: today, horizonMonths: 6, validIds: valid, fallback, errors }));
-    console.log(`\n== Forecast (${llm.model})`);
+    console.log(`\n== Forecast (models used: ${[...new Set(out.forecast.map((p: any) => p.model))].join(', ') || llm.model})`);
     for (const p of out.forecast) console.log(`  ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.evidence.map((x: number) => `[${x}]`).join('')}`);
     out.backtest = await run.step('forecast', () => backtest(llm, judge, hs, { today, validIds: valid, fallback, errors }));
     if (errors.length) console.log(`\n!! Skipped: ${[...new Set(errors)].join('; ')}`);
@@ -56,6 +56,8 @@ async function main() {
     const b = out.backtest;
     console.log(`\n== Backtest from ${b?.cutoff ?? '-'} (judge ${judge.model})`);
     if (b) for (const p of b.predictions) console.log(`  ${(p.status === 'open' ? 'UNCLEAR' : p.status.toUpperCase()).padEnd(7)} ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.resolution ?? ''}`);
+    if (b?.skipped?.length) console.log(`  Not in the backtest: ${b.skipped.join('; ')}`);
+    if (b) console.log(`  models: ${[...new Set(b.predictions.map((p: any) => p.model))].join(', ')}`);
     if (b) console.log(`  ${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear · Brier ${b.brier} (coin flip 0.25)`);
   }
   const cost = run.report();

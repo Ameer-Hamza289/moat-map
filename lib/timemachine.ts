@@ -36,9 +36,9 @@ export type TimelineEvent = { competitor: string; at: string; kind: 'price' | 'f
 export type CompetitorHistory = { competitor: string; website: string; pages: ArchivedPage[]; events: TimelineEvent[]; newPaths: { from: string; to: string; paths: string[]; archiveUrl: string; n?: number } | null; note?: string };
 export type Prediction = {
   id: string; competitor: string; claim: string; by: string; probability: number; signals: string[]; evidence: number[];
-  made_at: string; data_cutoff: string; status: 'open' | 'hit' | 'miss'; resolved_at?: string; resolution?: string; prev_hash?: string; hash?: string;
+  made_at: string; data_cutoff: string; status: 'open' | 'hit' | 'miss'; model?: string; resolved_at?: string; resolution?: string; prev_hash?: string; hash?: string;
 };
-export type Backtest = { cutoff: string; horizon: string; predictions: Prediction[]; hits: number; misses: number; unresolved: number; brier: number | null; baselineBrier: 0.25 };
+export type Backtest = { cutoff: string; horizon: string; predictions: Prediction[]; skipped?: string[]; hits: number; misses: number; unresolved: number; brier: number | null; baselineBrier: 0.25 };
 export type LedgerStats = { total: number; open: number; hits: number; misses: number; brier: number | null; resolvedNow: number };
 export type TimeMachine = { histories: CompetitorHistory[]; forecast: Prediction[]; backtest: Backtest | null; ledger: LedgerStats; note?: string };
 
@@ -106,7 +106,7 @@ export function readPage(md: string, html = ''): Pick<ArchivedPage, 'headline' |
     .sort((a, b) => amount(a) - amount(b)).slice(0, 12);
   const plans = planNames(text);
   // A free plan, not a free trial ("7-day free trial" does not count).
-  const free = /\bfree (?:plan|tier|forever)\b|\bfree\s*\n|^#{1,4}\s*free\s*$|[$€£]0(?![.,]?\d)(?!\s*(?:for|during) (?:the )?(?:first|trial))/im.test(text);
+  const free = /\bfree (?:plan|tier|forever)\b|^#{1,4}\s*(?:always )?free\s*$|^\*\*(?:always )?free\*\*\s*$|[$€£]0(?![.,]?\d)(?!\s*(?:for|during) (?:the )?(?:first|trial))/im.test(text);
   const terms = WATCHED.filter(([, re]) => re.test(text)).map(([t]) => t);
   return { headline, prices, plans, free, terms };
 }
@@ -344,6 +344,8 @@ export function explain(e: any): string {
   return m.slice(0, 160);
 }
 
+const STATUS_QUO = /\b(remains?|stays?|continues? to|unchanged|keeps?|maintains?|no (?:change|new))\b/i;
+
 async function forecastOne(llm: LLM, h: CompetitorHistory, o: ForecastOpts): Promise<Prediction[]> {
   const usable = [h];
   const per = o.perCompetitor ?? 3;
@@ -355,6 +357,8 @@ From each competitor's site history (dated changes to its homepage, pricing page
 Rules:
 - Each claim must be checkable later on the competitor's own homepage or pricing page: a price change with direction, a new or removed plan, a free plan added or removed, a new product area or term (AI, enterprise, usage-based pricing...), a homepage repositioning.
 - Base each claim on a trend in the history (a repeated move, a direction, a new sitemap section that is not launched yet). Name those signals.
+- Predict changes only. Never predict that something stays the same, continues or remains.
+- Be specific enough that a later version of the page settles it: name the plan, the price or price range, the term or the headline idea. Not "raises prices" but "raises Pro from $15 to $17-20".
 - probability: your honest chance it happens by "by" (0.05-0.95). Prefer calibrated over bold.
 - evidence: the [n] numbers of the history lines that support it.
 Return JSON {"predictions":[{"competitor": string, "claim": string, "by": "YYYY-MM", "probability": number, "signals": string[], "evidence": number[]}]}.
@@ -366,10 +370,11 @@ ${UNTRUSTED_POLICY}`;
     .map((p) => ({ ...p, competitor: names.get(norm(p.competitor)) ?? p.competitor, evidence: [...new Set(p.evidence.filter((n) => o.validIds.has(n)))] }))
     // Cite-or-drop, and the deadline must fall inside the forecast window.
     .filter((p) => p.evidence.length && names.has(norm(p.competitor)) && p.by.slice(0, 7) > o.asOf.slice(0, 7) && p.by.slice(0, 7) <= until.slice(0, 7))
+    .filter((p) => !STATUS_QUO.test(p.claim)) // "nothing changes" calls say little and flatter the Brier score
     .map((p) => ({
       ...p, by: p.by.slice(0, 7), probability: Math.round(Math.min(0.95, Math.max(0.05, p.probability)) * 100) / 100,
       id: createHash('sha256').update(`${p.competitor}|${p.claim}|${o.asOf}`).digest('hex').slice(0, 12),
-      made_at: made, data_cutoff: o.asOf, status: 'open' as const,
+      made_at: made, data_cutoff: o.asOf, status: 'open' as const, model: llm.model,
     }));
 }
 
@@ -455,12 +460,18 @@ export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistor
   if (!past.some((h) => h.pages.length >= 1) || !histories.some((h) => h.pages.some((p) => p.at > cutoff))) return null;
   // Point in time: only citation ids of pages on or before the cutoff are valid.
   const pastIds = new Set(past.flatMap((h) => [...h.pages.map((p) => p.n), ...h.events.map((e) => e.n)]).filter((n): n is number => !!n && o.validIds.has(n)));
-  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: months, validIds: pastIds, fallback: o.fallback, errors: o.errors });
+  const thin = past.filter((h) => !(h.pages.length >= 2 || h.events.length)).map((h) => `${h.competitor}: fewer than 2 archived versions before ${cutoff}`);
+  const errs: string[] = [];
+  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: months, validIds: pastIds, fallback: o.fallback, errors: errs });
+  o.errors?.push(...errs.map((e) => `backtest ${e}`));
+  const got = new Set(preds.map((p) => p.competitor));
+  const none = past.filter((h) => !got.has(h.competitor) && !thin.some((t) => t.startsWith(`${h.competitor}:`)) && !errs.some((e) => e.startsWith(`${h.competitor}:`))).map((h) => `${h.competitor}: no checkable prediction survived the checks`);
+  const skipped = [...thin, ...errs, ...none];
   if (!preds.length) return null;
   const judged = await resolve(judge, preds, histories, o.today);
   // Past the horizon, an open call is a miss only if the judge said so; otherwise it stays unresolved.
   const hits = judged.filter((p) => p.status === 'hit').length, misses = judged.filter((p) => p.status === 'miss').length;
-  return { cutoff, horizon: addMonths(cutoff, months), predictions: judged, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
+  return { cutoff, horizon: addMonths(cutoff, months), predictions: judged, skipped, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
 }
 
 // ---------- 4. Ledger ----------

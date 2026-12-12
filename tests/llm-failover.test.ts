@@ -30,6 +30,16 @@ describe('LLM failover', () => {
     expect(groqCalls).toBe(1); // second call skipped Groq: circuit open
   });
 
+  it('a 429 on one Groq model does not block another Groq model', async () => {
+    const { getLLM, fetchMock } = await llmWith(async (url) => url);
+    fetchMock.mockImplementation(async (_url: string, init?: any) => (String(init?.body ?? '').includes('gpt-oss-120b') ? new Response('Rate limit reached: tokens per day (TPD)', { status: 429 }) : ok('from the other model')) as any);
+    vi.stubEnv('OPENAI_API_KEY', '');
+    const main = getLLM('main')!, judge = getLLM('judge')!;
+    expect(main.model).not.toBe(judge.model);
+    await expect(main.chat(req)).rejects.toThrow();
+    expect((await judge.chat(req)).text).toBe('from the other model');
+  });
+
   it('does not fail over on a bad request (the request is the problem)', async () => {
     const { llm, fetchMock } = await llmWith((url) => (url.includes('groq') ? new Response('bad', { status: 400 }) : ok('x')));
     await expect(llm.chat(req)).rejects.toThrow(/400/);

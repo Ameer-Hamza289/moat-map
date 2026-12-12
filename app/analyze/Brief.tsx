@@ -287,6 +287,7 @@ function TimeMachine({ tm }: { tm: TM }) {
             {b.brier != null && <span className={`${mono} ml-3 align-middle text-sm font-normal ${muted}`}>Brier {b.brier} vs {b.baselineBrier} for coin-flip guessing</span>}
           </p>
           <ul className="mt-2">{b.predictions.map((p) => <PredictionRow key={p.id} p={p} outcome />)}</ul>
+          {(b.skipped?.length ?? 0) > 0 && <p className={`mt-2 text-sm ${muted}`}>Not in the backtest: {b.skipped!.join('; ')}.</p>}
         </div>
       )}
       {tm.ledger.total > 0 && (

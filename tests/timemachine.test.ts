@@ -96,6 +96,7 @@ describe('forecast', () => {
       { competitor: 'Rival', claim: 'Adds an AI plan soon', by: '2025-09', probability: 0.5, evidence: [77] },
       { competitor: 'Rival', claim: 'Something in ten years', by: '2035-01', probability: 0.5, evidence: [2] },
       { competitor: 'Other', claim: 'Unknown company move', by: '2025-09', probability: 0.5, evidence: [2] },
+      { competitor: 'Rival', claim: 'Pro price remains at $15', by: '2025-09', probability: 0.9, evidence: [2] },
     ] }));
     const out = await forecast(llm, [h], { asOf: '2025-06-01', horizonMonths: 6, validIds: new Set([1, 2]) });
     expect(out.map((p) => p.claim)).toEqual(['Raises Pro above $15']);
@@ -182,6 +183,8 @@ describe('planNames', () => {
   });
   it('does not count a free trial as a free plan', () => {
     expect(readPage('# Pricing\n## Standard\n$20 a month. Start your 7-day free trial.').free).toBe(false);
+    expect(readPage('# Pricing\n## Emerging\n$16\nTry it for 7 blissful days absolutely free\n').free).toBe(false);
+    expect(readPage('# Pricing\n## Free\nFor individuals\n## Pro\n$12').free).toBe(true);
   });
 });
 

@@ -150,7 +150,10 @@ export function isUnavailable(e: any): boolean {
 const CIRCUIT_MS = Number(process.env.LLM_CIRCUIT_MS ?? 60000);
 // Provider -> time until which it is considered down. Shared by every LLM instance in the process,
 // so after one outage the other parallel calls skip that provider instead of each waiting out retries.
-const downUntil = new Map<ProviderName, number>();
+// A 429 is a per-model limit on Groq (each model has its own token budget), so it opens a circuit for that model only;
+// outages (5xx, auth, network) open it for the whole provider.
+const downUntil = new Map<string, number>();
+const isDown = (l: LLM) => Math.max(downUntil.get(l.provider) ?? 0, downUntil.get(`${l.provider}:${l.model}`) ?? 0) > Date.now();
 
 /** Test hook. */
 export function resetCircuits() { downUntil.clear(); }
@@ -165,14 +168,15 @@ class FailoverLLM implements LLM {
   async chat(req: ChatRequest): Promise<ChatResponse> {
     const causes: string[] = [];
     for (const llm of this.chain) {
-      if ((downUntil.get(llm.provider) ?? 0) > Date.now()) { causes.push(`${llm.provider}: circuit open`); continue; }
+      if (isDown(llm)) { causes.push(`${llm.provider} (${llm.model}): circuit open`); continue; }
       try {
         const res = await llm.chat(req);
         downUntil.delete(llm.provider);
+        downUntil.delete(`${llm.provider}:${llm.model}`);
         return res;
       } catch (e: any) {
         if (!isUnavailable(e)) throw e;
-        downUntil.set(llm.provider, Date.now() + CIRCUIT_MS);
+        downUntil.set(Number(e?.status) === 429 ? `${llm.provider}:${llm.model}` : llm.provider, Date.now() + CIRCUIT_MS);
         causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 400)}`);
       }
     }
