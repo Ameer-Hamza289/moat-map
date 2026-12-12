@@ -4,6 +4,7 @@ import { CheckIcon, CopyIcon, DownloadIcon, Loader2Icon, SearchIcon, SquareIcon,
 import type { AgentEvent } from '@/lib/agent';
 import type { StrategyFinal } from '@/lib/strategy';
 import Brief from './analyze/Brief';
+import { TOOL_INFO, describeInput, type Step } from './analyze/run-view';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -17,32 +18,10 @@ import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from '@/components/ai-elements/chain-of-thought';
 
-type Step =
-  | { kind: 'thinking' | 'text'; text: string }
-  | { kind: 'tool'; id: string; name: string; input: unknown; summary?: string; credits?: number; ok?: boolean };
 type Report = { company: string; website: string | null; text: string; sources: string[] };
 type Final = Extract<AgentEvent, { type: 'final' }> & { meta?: { company: string; website: string | null }; reports?: Report[] };
 type Email = { subject: string; body: string; writer: string; credits: number };
 
-const TOOL_LABEL: Record<string, string> = {
-  find_website: 'Finding the official website',
-  list_site_urls: 'Mapping the site',
-  read_url: 'Reading page',
-  news_search: 'Searching recent news',
-  web_search: 'Searching the web',
-  extract: 'Extracting fields',
-  quick_answer: 'Quick answer',
-  synthesize: 'Writing the report (Olostep Answers)',
-  hiring_signals: 'Extracting hiring signals (Olostep llm_extract)',
-  critic: 'Checking every claim has a source',
-  compare: 'Writing the side-by-side comparison',
-  profile_product: 'Profiling your product',
-  find_competitors: 'Finding your competitors (Olostep Answers)',
-  research_competitor: 'Researching competitor',
-  mine_complaints: 'Mining customer complaints (Reddit, reviews)',
-  gap_analysis: 'Analyzing gaps and ranking ideas',
-  plan_implementation: 'Drafting implementation plans',
-};
 type Mode = 'strategy' | 'one' | 'compare';
 const PLACEHOLDER: Record<Mode, string> = {
   strategy: 'Your startup’s website, e.g. cal.com',
@@ -50,11 +29,6 @@ const PLACEHOLDER: Record<Mode, string> = {
   compare: 'First company, e.g. Linear',
 };
 const ENDPOINT: Record<Mode, string> = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' };
-
-function describeInput(input: any): string {
-  if (!input) return '';
-  return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
-}
 
 export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
   const [company, setCompany] = useState('');
@@ -236,7 +210,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
                   key={i}
                   icon={st.summary ? (st.ok ? CheckIcon : XIcon) : Loader2Icon}
                   status={st.summary ? 'complete' : 'active'}
-                  label={<span className={st.ok === false ? 'text-destructive' : undefined}>{TOOL_LABEL[st.name] ?? st.name} <code className="rounded bg-muted px-1.5 py-0.5 text-xs break-all">{describeInput(st.input)}</code></span>}
+                  label={<span className={st.ok === false ? 'text-destructive' : undefined}>{TOOL_INFO[st.name]?.label ?? st.name} <code className="rounded bg-muted px-1.5 py-0.5 text-xs break-all">{describeInput(st.input)}</code></span>}
                   description={st.summary ? `${st.summary} · ${st.credits} credits` : undefined}
                 />
               ) : (
