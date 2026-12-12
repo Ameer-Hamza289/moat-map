@@ -41,7 +41,6 @@ Agreed work that is deferred past the current milestone. Each item says why it m
 | Item | Why | Effort | Credits |
 | --- | --- | --- | --- |
 | **Export action items to Notion.** Push each plan's first-week tasks into a Notion database. | Saves copying the plan by hand. Low priority: useful, but not an edge. | 1.5 h | 0 |
-| **Input router.** Detect input that is not a URL (greetings, descriptions, follow-up questions) instead of running the whole pipeline on it. Four routes were proposed; waiting on Hamza's pick. | Real users will type things other than URLs once the app is public. | 1.5 to 2 h | 0 |
 
 ## Architecture checklist gaps
 
