@@ -80,6 +80,8 @@ function report(o: { at: string; writer: string | null; judge: string | null; bu
 | Bad reference rate | ${pct(m((x) => x.badRefRate))} | Citation ids that pointed at no source (removed by the critic) |
 | Ideas backed by market evidence | ${pct(m((x) => x.externalEvidenceRate))} | Ideas citing a competitor page, news or review, not just the startup's own site |
 | Ideas backed by customer complaints | ${pct(m((x) => x.complaintBackedRate))} | Ideas citing a forum thread or review |
+| Complaint quotes verified | ${pct(m((x) => x.quoteVerifiedRate))} | Proposed complaints whose verbatim quote was found on the cited page (the rest were dropped) |
+| Complaint coverage | ${pct(m((x) => x.complaintCoverage))} | Startup and competitors with at least one verified complaint |
 | Schema-valid LLM outputs | ${pct(m((x) => x.schemaValidRate))} | JSON valid on the first try (the rest were repaired) |
 | Complete implementation plans | ${pct(m((x) => x.planCompleteness))} | ≥3 phases, ≥3 bottlenecks with solutions, ≥2 metrics, ≥3 first-week tasks |
 | Judge: idea quality | ${jm((x) => x.ideaScore).toFixed(2)} / 5 | Specific, grounded, actionable, novel |

@@ -31,7 +31,11 @@ export const CompetitorExtractSchema = z.object({
 });
 
 export const ComplaintsSchema = z.object({
-  complaints: z.array(z.object({ about: text, theme: text, detail: z.string().min(1), source: citeId })).max(12).default([]),
+  complaints: z.array(z.object({
+    about: text, theme: text, detail: z.string().min(1), quote: text,
+    severity: z.preprocess((v) => (v == null || v === '' ? undefined : Number(v)), z.number().int().min(1).max(3).default(2)),
+    source: citeId,
+  })).max(20).default([]),
 });
 
 export const AnalysisSchema = z.object({
