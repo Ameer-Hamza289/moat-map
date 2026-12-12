@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { auditLog, daysAgo, fmt, limits, perDay, runs, today, usd, userDirectory } from '@/lib/admin';
 import { chats, feedback } from '@/lib/db';
+import { stars } from '@/lib/ratings';
 import { LIMITS } from '@/lib/limits';
 import { Badge, BarChart, Empty, PageHeader, Panel, Stat, link } from './ui';
 
@@ -62,7 +63,7 @@ export default async function Overview() {
               {data.latestFb.map((f) => (
                 <li key={String(f._id)} className="py-2.5">
                   <div className="flex items-center gap-2"><Badge tone={f.type === 'bug' ? 'red' : 'blue'}>{f.type ?? 'other'}</Badge><span className="truncate text-xs text-[#0A1F33]/55">{f.email}</span></div>
-                  <p className="mt-1 line-clamp-2 text-sm">{f.message}</p>
+                  <p className="mt-1 line-clamp-2 text-sm">{f.rating ? <span className="mr-1.5 text-amber-500" aria-label={`${f.rating} of 5 stars`}>{stars(f.rating)}</span> : null}{f.message}</p>
                 </li>
               ))}
             </ul>
