@@ -45,10 +45,14 @@ async function main() {
   if (llm && judge) {
     const today = new Date().toISOString().slice(0, 10);
     const valid = new Set(Array.from({ length: n }, (_, i) => i + 1));
-    out.forecast = await run.step('forecast', () => forecast(llm, hs, { asOf: today, horizonMonths: 6, validIds: valid }));
+    const fallback = judge.model !== llm.model ? judge : getLLM('worker', 1);
+    const errors: string[] = [];
+    out.forecast = await run.step('forecast', () => forecast(llm, hs, { asOf: today, horizonMonths: 6, validIds: valid, fallback, errors }));
     console.log(`\n== Forecast (${llm.model})`);
     for (const p of out.forecast) console.log(`  ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.evidence.map((x: number) => `[${x}]`).join('')}`);
-    out.backtest = await run.step('forecast', () => backtest(llm, judge, hs, { today, validIds: valid }));
+    out.backtest = await run.step('forecast', () => backtest(llm, judge, hs, { today, validIds: valid, fallback, errors }));
+    if (errors.length) console.log(`\n!! Skipped: ${[...new Set(errors)].join('; ')}`);
+    out.errors = errors;
     const b = out.backtest;
     console.log(`\n== Backtest from ${b?.cutoff ?? '-'} (judge ${judge.model})`);
     if (b) for (const p of b.predictions) console.log(`  ${(p.status === 'open' ? 'UNCLEAR' : p.status.toUpperCase()).padEnd(7)} ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.resolution ?? ''}`);

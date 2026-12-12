@@ -375,9 +375,12 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       if (llm && judge) {
         const today = new Date().toISOString().slice(0, 10);
         const valid = new Set(sources.map((s) => s.n));
+        // If the main model hits a limit, the forecaster falls back to the judge model (its own token allowance).
+        const fallback = judge.model !== llm.model ? judge : getLLM('worker', 1);
+        const errors: string[] = [];
         const [live, bt, ledger0] = await run.step('forecast', () => Promise.all([
-          forecast(llm, histories, { asOf: today, horizonMonths: 6, validIds: valid }).catch(() => []),
-          backtest(llm, judge, histories, { today, validIds: valid }).catch(() => null),
+          forecast(llm, histories, { asOf: today, horizonMonths: 6, validIds: valid, fallback, errors }).catch((e) => { errors.push(String(e?.message ?? e).slice(0, 160)); return []; }),
+          backtest(llm, judge, histories, { today, validIds: valid, fallback, errors }).catch((e) => { errors.push(String(e?.message ?? e).slice(0, 160)); return null; }),
           track ? loadLedger(host) : Promise.resolve([]),
         ]));
         // Earlier runs' open calls are checked against the history read today.
@@ -385,8 +388,9 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         const resolvedOld = await run.step('forecast', () => resolve(judge, ledger0, histories, today).catch(() => ledger0));
         const ledger = chain(resolvedOld, live);
         if (track) await saveLedger(host, ledger).catch(() => {});
-        timemachine = await save('forecast', { histories, forecast: live, backtest: bt, ledger: ledgerStats(ledger, resolvedOld.filter((p) => p.status !== 'open').length - before) });
-        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: `${live.length} predictions${bt ? ` · backtest from ${bt.cutoff.slice(0, 7)}: ${bt.hits} ${bt.hits === 1 ? 'hit' : 'hits'}, ${bt.misses} missed, ${bt.unresolved} unclear` : ''}`, credits: 0, ok: true };
+        const note = errors.length ? `Some forecasts were skipped: ${[...new Set(errors)].join('; ')}.` : undefined;
+        timemachine = await save('forecast', { histories, forecast: live, backtest: bt, ledger: ledgerStats(ledger, resolvedOld.filter((p) => p.status !== 'open').length - before), note });
+        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: `${live.length} predictions${errors.length ? ` (skipped: ${errors[0]})` : ''}${bt ? ` · backtest from ${bt.cutoff.slice(0, 7)}: ${bt.hits} ${bt.hits === 1 ? 'hit' : 'hits'}, ${bt.misses} missed, ${bt.unresolved} unclear` : ''}`, credits: 0, ok: true };
       } else {
         timemachine = { histories, forecast: [], backtest: null, ledger: ledgerStats([]), note: 'Forecasts need an LLM key.' };
         yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: 'Skipped: forecasts need an LLM key', credits: 0, ok: false };

@@ -173,7 +173,7 @@ class FailoverLLM implements LLM {
       } catch (e: any) {
         if (!isUnavailable(e)) throw e;
         downUntil.set(llm.provider, Date.now() + CIRCUIT_MS);
-        causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 120)}`);
+        causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 400)}`);
       }
     }
     throw new LLMUnavailableError(causes);

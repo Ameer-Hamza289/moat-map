@@ -102,6 +102,7 @@ export function readPage(md: string, html = ''): Pick<ArchivedPage, 'headline' |
   const text = decode(md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'));
   const headline = pickHeadline(text, html);
   const prices = [...new Set((text.match(/[$€£]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s?[kKmM]\b)?/g) ?? []).map((x) => x.replace(/\s/g, '').replace(/[km]$/, (c) => c.toUpperCase())))]
+    .filter((x, i, all) => all.findIndex((y) => amount(y) === amount(x) && y[0] === x[0]) === i) // $15K and $15,000 are one price
     .sort((a, b) => amount(a) - amount(b)).slice(0, 12);
   const plans = planNames(text);
   // A free plan, not a free trial ("7-day free trial" does not count).
@@ -310,14 +311,40 @@ function historyBlock(h: CompetitorHistory, budget: number): string {
  * Predict each competitor's next public moves from its history. Claims must be checkable on the competitor's
  * own site later (pricing page, homepage, a new section), with a month and a probability.
  */
-export async function forecast(llm: LLM, histories: CompetitorHistory[], o: { asOf: string; horizonMonths: number; validIds: Set<number>; perCompetitor?: number }): Promise<Prediction[]> {
+type ForecastOpts = {
+  asOf: string; horizonMonths: number; validIds: Set<number>; perCompetitor?: number;
+  /** Model to try when the main one fails, e.g. on a Groq daily token limit (429). */
+  fallback?: LLM | null;
+  /** Errors are collected here instead of being hidden, so the brief can say why a forecast is missing. */
+  errors?: string[];
+};
+
+export async function forecast(llm: LLM, histories: CompetitorHistory[], o: ForecastOpts): Promise<Prediction[]> {
   const usable = histories.filter((h) => h.pages.length >= 2 || h.events.length);
   // One call per competitor: each gets the whole context budget and its own predictions, so no company is crowded out.
-  const each = await Promise.all(usable.map((h, i) => new Promise((r) => setTimeout(r, i * 3000)).then(() => forecastOne(llm, h, o).catch(() => [] as Prediction[]))));
+  const each = await Promise.all(usable.map((h, i) => new Promise((r) => setTimeout(r, i * 3000)).then(async () => {
+    try {
+      return await forecastOne(llm, h, o);
+    } catch (e: any) {
+      if (o.fallback && o.fallback.model !== llm.model) {
+        try { return await forecastOne(o.fallback, h, o); } catch (e2: any) { e = e2; }
+      }
+      o.errors?.push(`${h.competitor}: ${explain(e)}`);
+      return [] as Prediction[];
+    }
+  })));
   return each.flat();
 }
 
-async function forecastOne(llm: LLM, h: CompetitorHistory, o: { asOf: string; horizonMonths: number; validIds: Set<number>; perCompetitor?: number }): Promise<Prediction[]> {
+/** A short, readable reason for a failed model call (rate limits are the usual cause on Groq's free tier). */
+export function explain(e: any): string {
+  const m = String(e?.message ?? e);
+  if (/tokens per day|TPD/i.test(m)) return 'the model\'s daily token limit is used up';
+  if (/429|rate limit/i.test(m)) return 'the model is rate limited';
+  return m.slice(0, 160);
+}
+
+async function forecastOne(llm: LLM, h: CompetitorHistory, o: ForecastOpts): Promise<Prediction[]> {
   const usable = [h];
   const per = o.perCompetitor ?? 3;
   const until = addMonths(o.asOf, o.horizonMonths);
@@ -387,7 +414,9 @@ ${UNTRUSTED_POLICY}`;
         if (!p || p.status !== 'open') continue;
         out.set(p.id, judgeOutcome(p, r, ev, today));
       }
-    } catch {}
+    } catch (e: any) {
+      for (const p of list) out.set(p.id, { ...p, resolution: `Not judged: ${explain(e)}.` });
+    }
   }
   return preds.map((p) => out.get(p.id)!);
 }
@@ -419,14 +448,15 @@ export function brier(preds: Prediction[]): number | null {
  * Backtest: forecast from the history as it stood `months` ago, then judge those calls against what happened since.
  * No extra credits: it reuses the pages the history stage already read.
  */
-export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistory[], o: { today: string; months?: number; validIds: Set<number> }): Promise<Backtest | null> {
+export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistory[], o: { today: string; months?: number; validIds: Set<number>; fallback?: LLM | null; errors?: string[] }): Promise<Backtest | null> {
   const months = o.months ?? BACKTEST_MONTHS;
   const cutoff = addMonths(o.today, -months);
   const past = histories.map((h) => asOf(h, cutoff));
   if (!past.some((h) => h.pages.length >= 1) || !histories.some((h) => h.pages.some((p) => p.at > cutoff))) return null;
   // Point in time: only citation ids of pages on or before the cutoff are valid.
   const pastIds = new Set(past.flatMap((h) => [...h.pages.map((p) => p.n), ...h.events.map((e) => e.n)]).filter((n): n is number => !!n && o.validIds.has(n)));
-  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: months, validIds: pastIds });
+  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: months, validIds: pastIds, fallback: o.fallback, errors: o.errors });
+  if (!preds.length) return null;
   const judged = await resolve(judge, preds, histories, o.today);
   // Past the horizon, an open call is a miss only if the judge said so; otherwise it stays unresolved.
   const hits = judged.filter((p) => p.status === 'hit').length, misses = judged.filter((p) => p.status === 'miss').length;

@@ -105,6 +105,25 @@ describe('forecast', () => {
   });
 });
 
+describe('forecast failures', () => {
+  const h: CompetitorHistory = { competitor: 'Rival', website: 'https://rival.com', newPaths: null, pages: [page('2024-01-10', 'pricing', '# Pricing\n$12', 1), page('2025-01-10', 'pricing', '# Pricing\n$15', 2)], events: [] };
+  h.events = diffPages(h.pages);
+  const limited: LLM = { provider: 'groq', model: 'big', contextChars: 13000, async chat() { throw new Error('Groq 429: Rate limit reached on tokens per day (TPD): Limit 200000'); } };
+  it('falls back to another model on a rate limit', async () => {
+    const backup = { ...fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises Pro above $15', by: '2025-09', probability: 0.6, evidence: [2] }] })), model: 'small' };
+    const errors: string[] = [];
+    const out = await forecast(limited, [h], { asOf: '2025-06-01', horizonMonths: 6, validIds: new Set([1, 2]), fallback: backup, errors });
+    expect(out).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+  it('says why a forecast is missing instead of returning nothing silently', async () => {
+    const errors: string[] = [];
+    const out = await forecast(limited, [h], { asOf: '2025-06-01', horizonMonths: 6, validIds: new Set([1, 2]), errors });
+    expect(out).toEqual([]);
+    expect(errors).toEqual(["Rival: the model's daily token limit is used up"]);
+  });
+});
+
 describe('backtest', () => {
   it('forecasts from data before the cutoff only, then judges against what came after', async () => {
     const h: CompetitorHistory = {
@@ -144,7 +163,7 @@ describe('judgeOutcome (checked in code)', () => {
 
 describe('prices and headlines', () => {
   it('keeps thousands and k suffixes whole', () => {
-    expect(readPage('## Pro\n$15 per seat\n## Enterprise\nfrom $5k or $15,000 a year').prices).toEqual(['$15', '$5K', '$15,000']);
+    expect(readPage('## Pro\n$15 per seat\n## Enterprise\nfrom $5k or $15,000 a year, $15K max').prices).toEqual(['$15', '$5K', '$15,000']);
     expect(amount('$5K')).toBe(5000);
   });
   it('prefers the HTML h1, decodes entities and skips body-length lines', () => {
