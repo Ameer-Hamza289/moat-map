@@ -6,6 +6,7 @@ export type Turn = {
   id: string; kind: TurnKind; text: string; b?: string; // b: second company for compare
   steps: Step[]; final: any | null; error: string | null;
   credits: number; startedAt: number; elapsedMs: number; running: boolean; collapsed: boolean;
+  stopped?: boolean; // the user pressed Stop
 };
 
 export const subjectOf = (turns: Turn[]): string => turns[0]?.text ?? '';
@@ -24,11 +25,13 @@ export function buildFollowUpGoal(turns: Turn[], question: string, max = 4000): 
     summary = st.analysis?.summary ?? '';
     fixed.push(`Competitors: ${(st.competitors ?? []).map((c: any) => `${c.name} (${c.pricing ?? 'pricing unknown'})`).join('; ')}`);
     fixed.push(`Top ideas: ${rankIdeas(st.analysis?.ideas ?? []).slice(0, 3).map((i, n) => `${n + 1}. ${i.title}`).join('; ')}`);
-  } else if (first?.final?.text) {
-    summary = String(first.final.text).trim();
+  } else if (first) { // no final (failed or stopped): still say who the question is about
+    summary = String(first.final?.text ?? '').trim();
     const subj = first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text;
     fixed.push(`Company: ${subj}`);
-    fixed.push(`The user was researching ${subj} earlier; answer the question about it.`);
+    fixed.push(first.kind === 'strategy'
+      ? `The user runs ${subj}; "we"/"our" means ${subj}. Answer the question about it.`
+      : `The user was researching ${subj} earlier; answer the question about it.`);
   }
   const earlier = turns.slice(1).filter(t => t.kind === 'followup' && t.final?.text).slice(-2)
     .map(t => String(t.final.text).trim());

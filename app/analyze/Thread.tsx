@@ -6,7 +6,7 @@ import type { StrategyFinal } from '@/lib/strategy';
 import { Message, MessageContent, MessageResponse, MessageActions, MessageAction } from '@/components/ai-elements/message';
 import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai-elements/sources';
 import Brief from './Brief';
-import RunView from './RunView';
+import RunView, { count } from './RunView';
 import { deriveRun } from './run-view';
 import type { Turn } from './chat';
 
@@ -88,7 +88,9 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
                       <MessageAction label="Download" tooltip="Download .md" onClick={() => onDownload(t, text)}><DownloadIcon className="size-4" /></MessageAction>
                     </MessageActions>
                   </Message>
-                  <p className={`${mono} text-xs ${muted}`}>{f.steps} steps · {f.credits} credits · {f.sources?.length ?? 0} sources</p>
+                  {t.kind !== 'followup' && ( // a follow-up's done line already says this
+                    <p className={`${mono} text-xs ${muted}`}>{[count(f.steps, 'step'), count(f.credits, 'credit'), count(f.sources?.length ?? 0, 'source')].filter(Boolean).join(' · ')}</p>
+                  )}
                   {sources.length > 0 && (
                     <Sources>
                       <SourcesTrigger count={sources.length} />
@@ -100,6 +102,13 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
                 </div>
                 {side}
               </div>
+            )}
+
+            {t.stopped && !t.running && !f && (
+              <p className={`text-[13px] ${muted}`}>
+                Stopped. Progress so far is kept above.{' '}
+                <button type="button" onClick={() => onRetry(t.id)} disabled={turns.some((x) => x.running)} className={`rounded-sm font-semibold text-[#1D9BF0] hover:underline disabled:opacity-40 ${focus}`}>Try again</button>
+              </p>
             )}
 
             {t.error && (

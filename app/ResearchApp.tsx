@@ -68,6 +68,15 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     return () => clearInterval(iv);
   }, [running]);
 
+  // Leaving the page stops the running turn's stream.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // When a turn finishes, put the cursor back in the follow-up box.
+  useEffect(() => {
+    if (!running && turns.length) qRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+
   // A new turn scrolls into view.
   useEffect(() => {
     const last = turns[turns.length - 1];
@@ -99,7 +108,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
   function retry(id: string) {
     const i = turns.findIndex((t) => t.id === id);
     if (i < 0 || running) return;
-    const t: Turn = { ...turns[i], steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
+    const t: Turn = { ...turns[i], stopped: false, steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
     patch(id, () => t);
     stream(t, turns.slice(0, i));
   }
@@ -126,7 +135,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
         for (const line of lines) if (line.trim()) handle(t.id, JSON.parse(line));
       }
     } catch (e: any) {
-      if (e?.name !== 'AbortError') patch(t.id, (x) => ({ ...x, error: publicError(e?.message ?? String(e)) }));
+      patch(t.id, (x) => (e?.name === 'AbortError' ? { ...x, stopped: true } : { ...x, error: publicError(e?.message ?? String(e)) }));
     } finally {
       patch(t.id, (x) => ({ ...x, running: false, elapsedMs: Date.now() - x.startedAt }));
     }
@@ -266,6 +275,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
 
   return (
     <section className="space-y-8">
+      <div className="pb-40">{/* room so the sticky composer never covers the last turn */}
       <Thread
         turns={turns} hasLlm={hasLlm}
         onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
@@ -273,6 +283,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
         tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
         outreachId={outreachTurn?.id ?? null} outreach={outreach}
       />
+      </div>
       <form onSubmit={(ev) => { ev.preventDefault(); send(q); }} className={`sticky bottom-4 z-10 ${box}`}>
         <textarea
           ref={qRef} rows={1} value={q} maxLength={MAX_Q} disabled={running}

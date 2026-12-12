@@ -80,3 +80,30 @@ describe('Thread', () => {
     expect(html).not.toMatch(/Olostep|LLM|Groq|\/v1\//);
   });
 });
+
+describe('fix round 1', () => {
+  it('follow-up after a failed or stopped first turn still names the subject', () => {
+    const s = buildFollowUpGoal([t({ kind: 'strategy', text: 'cal.com', error: 'x' })], 'Q?');
+    expect(s).toContain('Company: cal.com');
+    expect(s).toContain('"we"/"our" means cal.com');
+    const o = buildFollowUpGoal([t({ kind: 'one', text: 'stripe.com', stopped: true })], 'Q?');
+    expect(o).toContain('Company: stripe.com');
+    expect(o).toContain('researching stripe.com');
+  });
+  it('a stopped turn says so calmly and offers Try again', () => {
+    const turns = [t({ id: '1', kind: 'one', text: 'stripe.com', stopped: true, steps: [{ kind: 'tool', id: 'w', name: 'web_search', input: { query: 'x' } }] })];
+    const html = renderToString(createElement(Thread, { turns, hasLlm: true, onToggle() {}, onRetry() {} }));
+    expect(html).toContain('Stopped.');
+    expect(html).toContain('Try again');
+    expect(html).not.toContain('role="alert"');
+  });
+  it('follow-up done line drops zero counts, pluralizes, and has no duplicate meta line', () => {
+    const steps = [{ kind: 'tool' as const, id: 'w', name: 'web_search', input: { query: 'x' }, summary: 's', credits: 2, ok: true }];
+    const turns = [t({ id: '1', text: 'Q?', steps, credits: 2, elapsedMs: 7000, collapsed: true, final: { type: 'final', text: 'Answer [1]', sources: ['https://a.com'], credits: 2, steps: 3 } })];
+    const html = renderToString(createElement(Thread, { turns, hasLlm: true, onToggle() {}, onRetry() {} }));
+    expect(html).toContain('1 web call · 2 credits · 7s');
+    expect(html).not.toContain('0 analysis');
+    expect(html).toContain('1 step');
+    expect(html).not.toContain('3 steps · 2 credits');
+  });
+});

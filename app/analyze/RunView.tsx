@@ -20,6 +20,9 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .rv-spin, .rv-sh { animation: none; } .rv-sh { color: rgba(10,31,51,.55); background: none; } }
 `;
 
+// "1 web call", "3 web calls"; a zero count is left out ("").
+export const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+
 const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 function Shim({ children }: { children: string }) {
@@ -145,9 +148,9 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
 
         {done && (
           <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} py-3.5 text-sm`}>
-            <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : ` · ${view.calls.length} steps`}</span>
+            <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : view.calls.length ? ` · ${count(view.calls.length, 'step')}` : ''}</span>
             <span className={`${mono} flex flex-wrap items-center gap-x-2 text-xs ${muted}`}>
-              <span>{`${olostep} web calls · ${llm} analysis steps · ${cr} credits · ${duration(ms)}`}</span>
+              <span>{[count(olostep, 'web call'), count(llm, 'analysis step'), count(cr, 'credit'), duration(ms)].filter(Boolean).join(' · ')}</span>
               <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`${focus} text-[#1D9BF0] hover:underline`}>{collapsed ? 'Show steps' : 'Hide steps'}</button>
             </span>
           </div>
