@@ -1,0 +1,161 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  addMonths, archiveUrl, asOf, backtest, brier, chain, diffPages, forecast, newSections, pickSnapshots,
+  readPage, verifyChain, type ArchivedPage, type CompetitorHistory, type Prediction,
+} from '../lib/timemachine';
+import type { LLM } from '../lib/llm';
+
+const page = (at: string, kind: 'home' | 'pricing', md: string, n: number): ArchivedPage => ({
+  competitor: 'Rival', kind, url: `https://rival.com/${kind === 'home' ? '' : 'pricing'}`, at, archiveUrl: `https://web.archive.org/web/${at.replace(/-/g, '')}000000id_/https://rival.com/${kind}`, n, ...readPage(md),
+});
+
+/** A fake LLM that answers from a function of the request, so the test sees what the model was shown. */
+const fake = (answer: (system: string, user: string) => unknown): LLM & { seen: string[] } => {
+  const seen: string[] = [];
+  return {
+    provider: 'groq', model: 'fake', contextChars: 13000, seen,
+    async chat(req: any) {
+      const user = req.messages.map((m: any) => m.content).join('\n');
+      seen.push(user);
+      return { text: JSON.stringify(answer(req.system, user)) } as any;
+    },
+  };
+};
+
+describe('readPage', () => {
+  it('reads headline, prices, plans, free tier and watched terms in code', () => {
+    const r = readPage('# The AI scheduling platform\n\n## Free\n$0 forever\n\n## Pro\n$15 per user\n\n## Enterprise\nSSO and SOC 2');
+    expect(r.headline).toBe('The AI scheduling platform');
+    expect(r.prices).toEqual(['$0', '$15']);
+    expect(r.plans).toEqual(expect.arrayContaining(['Free', 'Pro', 'Enterprise']));
+    expect(r.free).toBe(true);
+    expect(r.terms).toEqual(expect.arrayContaining(['AI', 'enterprise', 'SSO', 'SOC 2', 'per seat']));
+  });
+});
+
+describe('diffPages', () => {
+  it('turns consecutive versions into dated events', () => {
+    const ev = diffPages([
+      page('2024-01-10', 'pricing', '# Pricing\n## Free\n$0 forever\n## Pro\n$12', 1),
+      page('2025-03-02', 'pricing', '# Pricing\n## Pro\n$15\n## Team\n$30', 2),
+      page('2024-01-10', 'home', '# Scheduling for everyone', 3),
+      page('2025-03-02', 'home', '# The AI scheduling platform for teams', 4),
+    ]);
+    const what = ev.map((e) => e.what).join('\n');
+    expect(what).toContain('$0, $12 → $15, $30');
+    expect(what).toContain('Free plan no longer on the pricing page');
+    expect(what).toContain('Plans added: Team; removed: Free');
+    expect(what).toContain('Homepage headline');
+    expect(what).toContain('Starts mentioning AI on the home page');
+    expect(ev.every((e) => e.at === '2025-03-02')).toBe(true);
+  });
+});
+
+describe('pickSnapshots', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({ ts: `20${23 + Math.floor(i / 10)}${String((i % 10) + 1).padStart(2, '0')}01000000`, original: 'https://rival.com' }));
+  it('spreads picks over time and keeps the newest version before the cutoff', () => {
+    const p = pickSnapshots(rows, 5, '2024-05-15');
+    expect(p).toHaveLength(5);
+    expect(p[0].ts).toBe(rows[0].ts);
+    expect(p.at(-1)!.ts).toBe(rows.at(-1)!.ts);
+    expect(p.map((r) => r.ts)).toContain('20240501000000');
+  });
+});
+
+describe('newSections', () => {
+  it('lists URL sections that appeared, ignoring blog posts and locales', () => {
+    const old = ['https://r.com/', 'https://r.com/pricing', 'https://r.com/blog/a'];
+    const cur = [...old, 'https://r.com/ai/agents', 'https://r.com/ai/notes', 'https://r.com/de/ai/agents', 'https://r.com/blog/b'];
+    expect(newSections(old, cur)).toEqual(['/ai/agents', '/ai/notes']);
+  });
+});
+
+describe('asOf (point in time)', () => {
+  it('hides every page and event after the cutoff', () => {
+    const h: CompetitorHistory = {
+      competitor: 'Rival', website: 'https://rival.com', newPaths: { from: '2025-01-01', to: '2026-02-01', paths: ['/ai'], archiveUrl: 'x' },
+      pages: [page('2024-01-10', 'home', '# A b c', 1), page('2026-01-10', 'home', '# D e f', 2)],
+      events: [{ competitor: 'Rival', at: '2026-01-10', kind: 'headline', what: 'x', archiveUrl: 'y', n: 2 }],
+    };
+    const past = asOf(h, '2025-06-01');
+    expect(past.pages.map((p) => p.at)).toEqual(['2024-01-10']);
+    expect(past.events).toEqual([]);
+    expect(past.newPaths).toBeNull();
+  });
+});
+
+describe('forecast', () => {
+  const h: CompetitorHistory = {
+    competitor: 'Rival', website: 'https://rival.com', newPaths: null,
+    pages: [page('2024-01-10', 'pricing', '# Pricing\n$12', 1), page('2025-01-10', 'pricing', '# Pricing\n$15', 2)],
+    events: diffPages([page('2024-01-10', 'pricing', '# Pricing\n$12', 1), page('2025-01-10', 'pricing', '# Pricing\n$15', 2)]),
+  };
+  it('drops uncited calls, calls outside the window and unknown competitors', async () => {
+    const llm = fake(() => ({ predictions: [
+      { competitor: 'rival', claim: 'Raises Pro above $15', by: '2025-09', probability: 0.99, evidence: [2] },
+      { competitor: 'Rival', claim: 'Adds an AI plan soon', by: '2025-09', probability: 0.5, evidence: [77] },
+      { competitor: 'Rival', claim: 'Something in ten years', by: '2035-01', probability: 0.5, evidence: [2] },
+      { competitor: 'Other', claim: 'Unknown company move', by: '2025-09', probability: 0.5, evidence: [2] },
+    ] }));
+    const out = await forecast(llm, [h], { asOf: '2025-06-01', horizonMonths: 6, validIds: new Set([1, 2]) });
+    expect(out.map((p) => p.claim)).toEqual(['Raises Pro above $15']);
+    expect(out[0].competitor).toBe('Rival');
+    expect(out[0].probability).toBe(0.95); // clamped
+    expect(out[0].status).toBe('open');
+  });
+});
+
+describe('backtest', () => {
+  it('forecasts from data before the cutoff only, then judges against what came after', async () => {
+    const h: CompetitorHistory = {
+      competitor: 'Rival', website: 'https://rival.com', newPaths: null,
+      pages: [page('2024-03-01', 'pricing', '# Pricing\n$12', 1), page('2025-02-01', 'pricing', '# Pricing\n$15', 2), page('2026-06-01', 'pricing', '# Pricing\n$19', 3)],
+      events: [],
+    };
+    h.events = diffPages(h.pages);
+    const llm = fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises the price again', by: '2026-08', probability: 0.8, evidence: [2] }] }));
+    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', why: 'Price went to $19 in June 2026.' }] }));
+    const b = await backtest(llm, judge, [h], { today: '2026-12-12', months: 12, validIds: new Set([1, 2, 3]) });
+    expect(b!.cutoff).toBe('2025-12-12');
+    expect(llm.seen[0]).toContain('$15');
+    expect(llm.seen[0]).not.toContain('$19'); // no look-ahead
+    expect(judge.seen[0]).toContain('$19');
+    expect(b!.hits).toBe(1);
+    expect(b!.brier).toBe(0.04);
+  });
+});
+
+describe('ledger', () => {
+  const p = (claim: string, status: Prediction['status'] = 'open', probability = 0.7): Prediction => ({
+    id: claim, competitor: 'Rival', claim, by: '2026-06', probability, signals: [], evidence: [1], made_at: '2026-01-01', data_cutoff: '2026-01-01', status,
+  });
+  it('hash-chains entries and detects edits', () => {
+    const list = chain(chain([], [p('a')]), [p('b'), p('a')]);
+    expect(list.map((x) => x.id)).toEqual(['a', 'b']);
+    expect(verifyChain(list)).toBe(true);
+    const edited = list.map((x) => (x.id === 'a' ? { ...x, probability: 0.99 } : x));
+    expect(verifyChain(edited)).toBe(false);
+  });
+  it('scores resolved calls with the Brier score', () => {
+    expect(brier([p('a', 'hit', 0.8), p('b', 'miss', 0.2), p('c')])).toBe(0.04);
+    expect(brier([p('c')])).toBeNull();
+  });
+});
+
+describe('competitorHistory (mock Olostep)', () => {
+  it('reads archived versions and builds a timeline without spending credits', async () => {
+    vi.resetModules();
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    const { competitorHistory: run } = await import('../lib/timemachine');
+    const reads: string[] = [];
+    const h = await run({ name: 'Rival', website: 'https://rival.com' }, {
+      now: new Date('2026-12-12T00:00:00Z'),
+      read: async (u: string) => { reads.push(u); return /pricing/.test(u) ? `# Pricing\n\n## Pro\n${/\/web\/202[56]/.test(u) ? '$15' : '$12'} per user\n`.padEnd(300, ' ') : '# Scheduling infrastructure for everyone'.padEnd(300, ' '); },
+    });
+    vi.unstubAllEnvs();
+    expect(reads.every((u) => u.startsWith('https://web.archive.org/web/') && u.includes('id_/'))).toBe(true);
+    expect(h.pages.length).toBeGreaterThan(0);
+    expect(archiveUrl('20240101000000', 'https://x.com')).toBe('https://web.archive.org/web/20240101000000id_/https://x.com');
+    expect(addMonths('2026-12-12', -12)).toBe('2025-12-12');
+  });
+});

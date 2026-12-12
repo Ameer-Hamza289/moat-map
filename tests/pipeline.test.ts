@@ -26,6 +26,11 @@ describe('runStrategy (mock Olostep, no LLM)', () => {
     expect(final.text).toContain('# Strategy brief');
     expect(final.text).toContain('## Ranked enhancement ideas');
     expect(final.text).toContain('## Run cost');
+    // Time machine: archived versions read (mock), a timeline built, forecasts skipped without an LLM.
+    expect(names).toContain('site_history');
+    expect(final.text).toContain('## Competitor time machine');
+    expect(final.strategy.timemachine.histories[0].pages.length).toBeGreaterThan(0);
+    expect(final.strategy.timemachine.histories[0].events.length).toBeGreaterThan(0);
     expect(final.strategy.quality.kept).toBeGreaterThan(0);
     expect(final.strategy.cost.credits).toBe(0);
     expect(final.strategy.trace).toContain(dir);
