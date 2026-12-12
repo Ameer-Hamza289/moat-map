@@ -1,4 +1,4 @@
-# Startup Strategy Agent
+# MoatMap
 
 Built for the **Agents at Work by Olostep** hackathon.
 

@@ -1,4 +1,4 @@
-// Evaluation harness for the Startup Strategy Agent.
+// Evaluation harness for MoatMap.
 //   npm run eval                      run every golden case
 //   npm run eval -- --only cal,linear run some cases
 //   npm run eval -- --budget 300      total Olostep credit budget for the whole eval (default 600)

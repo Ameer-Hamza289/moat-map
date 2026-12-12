@@ -2,7 +2,7 @@
 //  EDIT THIS FILE FIRST at kickoff: it is the problem-specific part.
 // ============================================================
 
-export const APP_NAME = 'Startup Strategy Agent';
+export const APP_NAME = 'MoatMap';
 export const APP_TAGLINE = 'Give it your startup’s URL. It finds your competitors, studies them and what customers complain about, and hands back a cited gap report, ranked ideas and implementation plans.';
 
 // One-click demo startups for the strategy agent.

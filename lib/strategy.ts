@@ -1,4 +1,4 @@
-// Startup Strategy Agent: give it YOUR startup's URL and it works on its own.
+// MoatMap: give it YOUR startup's URL and it works on its own.
 //   1. Reads your site (Olostep map + scrapes) and profiles your product.
 //   2. Finds your competitors (Olostep Answers, web-grounded).
 //   3. Researches each competitor in parallel (map, pricing/product pages, launch news).

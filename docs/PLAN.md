@@ -1,4 +1,4 @@
-# Plan: Startup Strategy Agent
+# Plan: MoatMap
 
 Hackathon: **Agents at Work by Olostep**. Submission is due **Sunday 13 Dec 2026, 10:00 AM PKT**. It needs a public GitHub repo, a README that explains how Olostep is used, and a demo video.
 
