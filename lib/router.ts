@@ -108,11 +108,17 @@ export async function routeInput(input: string, ctx: RouteContext = {}): Promise
   const llm = ctx.llm === undefined ? getLLM('worker', 0) : ctx.llm;
   if (!llm) return noBrief(heuristicRoute(text, ctx), ctx);
   try {
-    const res = await llm.chat({
+    const req = {
       system: ROUTER_SYSTEM,
-      messages: [{ role: 'user', content: `Brief on screen: ${ctx.hasBrief ? 'yes' : 'no'}\nMessage: <message>${text.replace(/<\/?message>/gi, '')}</message>` }],
+      messages: [{ role: 'user' as const, content: `Brief on screen: ${ctx.hasBrief ? 'yes' : 'no'}\nMessage: <message>${text.replace(/<\/?message>/gi, '')}</message>` }],
       json: true,
-      maxTokens: 200,
+      maxTokens: 300,
+    };
+    // Groq's JSON mode rejects output that isn't strictly valid JSON (400 json_validate_failed), and small
+    // reasoning models can run out of tokens mid-object: retry once in plain mode and parse leniently.
+    const res = await llm.chat(req).catch((e: any) => {
+      if (!/json_validate_failed|Failed to generate JSON|max_tokens|length/i.test(String(e?.message))) throw e;
+      return llm.chat({ ...req, json: false, system: `${ROUTER_SYSTEM}\nReply with the JSON object only.` });
     });
     const c = Classified.parse(parseJsonObject(res.text));
     const r: Routed = { route: c.route, by: 'llm', reason: c.reason || c.route };

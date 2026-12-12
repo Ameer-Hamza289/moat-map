@@ -26,7 +26,7 @@ async function main() {
     const ok = r.route === c.expect && (!c.need || r.need === c.need) && (!c.idea || r.idea === c.idea);
     rows.push({ c, r, ok, ms: Date.now() - t0 });
     if (r.by === 'llm' || /classifier unavailable/.test(r.reason)) await new Promise((res) => setTimeout(res, DELAY_MS));
-    console.log(`${ok ? '✓' : '✗'} [${r.by}] ${JSON.stringify(c.text).slice(0, 60)} -> ${r.route}${r.need ? `/${r.need}` : ''} (want ${c.expect}${c.need ? `/${c.need}` : ''})`);
+    console.log(`${ok ? '✓' : '✗'} [${r.by}${/classifier unavailable/.test(r.reason) ? `: ${r.reason.slice(0, 90)}` : ''}] ${JSON.stringify(c.text).slice(0, 60)} -> ${r.route}${r.need ? `/${r.need}` : ''} (want ${c.expect}${c.need ? `/${c.need}` : ''})`);
   }
   const acc = (xs: typeof rows) => (xs.length ? `${xs.filter((x) => x.ok).length}/${xs.length} (${Math.round((100 * xs.filter((x) => x.ok).length) / xs.length)}%)` : '-');
   const llmCalls = rows.filter((x) => x.r.by === 'llm').length;
@@ -48,6 +48,7 @@ async function main() {
 | Credits avoided on blocked input | ≥ ${blocked * RESOLVE_CREDITS} (≥ ${RESOLVE_CREDITS} per message; a full misrouted run is 120-250) |
 | Median routing latency | ${median(rows.map((x) => x.ms))} ms |`,
     `## Confusion matrix (rows: expected, columns: routed)\n\n| expected \\ routed | ${routes.join(' | ')} |\n|---|${routes.map(() => '---').join('|')}|\n${confusion}`,
+    rows.some((x) => /classifier unavailable/.test(x.r.reason)) ? `## Classifier failures (the heuristic decided)\n${rows.filter((x) => /classifier unavailable/.test(x.r.reason)).map((x) => `- ${JSON.stringify(x.c.text)}: ${x.r.reason.match(/classifier unavailable \((.*?)\); heuristic/)?.[1] ?? x.r.reason}`).join('\n')}` : '',
     leaked.length ? `## Junk that would have spent credits\n${leaked.map((x) => `- ${JSON.stringify(x.c.text)} -> ${x.r.route}`).join('\n')}` : '',
     `## Misses\n${rows.filter((x) => !x.ok).map((x) => `- ${JSON.stringify(x.c.text)}${x.c.hasBrief ? ' (brief)' : ''}: want ${x.c.expect}${x.c.need ? `/${x.c.need}` : ''}, got ${x.r.route}${x.r.need ? `/${x.r.need}` : ''} [${x.r.by}: ${x.r.reason}]`).join('\n') || 'None.'}`,
   ].filter(Boolean).join('\n\n');
