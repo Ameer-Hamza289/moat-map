@@ -20,8 +20,8 @@ const CSS = `
 @media (prefers-reduced-motion: reduce) { .rv-spin, .rv-sh { animation: none; } .rv-sh { color: rgba(10,31,51,.55); background: none; } }
 `;
 
-// "1 web call", "3 web calls"; a zero count is left out ("").
-export const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
+// "1 web call", "3 web calls"; a zero count is left out ("") unless keepZero.
+export const count = (n: number, word: string, keepZero = false) => (n || keepZero ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
 
 const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -141,7 +141,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
         {running && (
           <p role="status" className={`flex gap-4 border-b ${rule} pb-3 text-[13px] ${muted}`} title={view.caption ?? undefined}>
             <span className="min-w-0 flex-1 truncate">{view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}</span>
-            {compact && <span className={`${mono} shrink-0 text-xs`}>{clock(ms)} · {cr} credits</span>}
+            {compact && <span className={`${mono} shrink-0 text-xs`}>{clock(ms)} · {count(cr, 'credit', true)}</span>}
           </p>
         )}
         {view.notes.map((n, i) => <p key={i} className={`pt-1 text-[13px] break-words ${muted}`}>{n}</p>)}

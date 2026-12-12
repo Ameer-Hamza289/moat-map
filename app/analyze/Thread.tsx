@@ -40,7 +40,7 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
 
   return (
     <div className="space-y-10">
-      <p className={`${mono} text-xs ${muted}`}>Session · {credits} credits · {web} web calls</p>
+      <p className={`${mono} text-xs ${muted}`}>{['Session', count(credits, 'credit', true), count(web, 'web call', true)].join(' · ')}</p>
       {turns.map((t, i) => {
         const view = views[i];
         const f = t.final;

@@ -42,7 +42,6 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
   const [tab, setTab] = useState(0); // compare turn: 0 = comparison, 1 = A, 2 = B
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null); // the running turn's
-  const autoRan = useRef(false);
   const nextId = useRef(0);
   const qRef = useRef<HTMLTextAreaElement>(null);
 
@@ -56,8 +55,12 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
   const patch = (id: string, fn: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
 
   // Arrived from the landing page with ?startup=… : start the analysis once.
+  // Deferred, so Strict Mode's simulated unmount cancels it instead of aborting a started stream.
   useEffect(() => {
-    if (initialStartup?.trim() && !autoRan.current) { autoRan.current = true; send(initialStartup.trim()); }
+    const s = initialStartup?.trim();
+    if (!s) return;
+    const id = setTimeout(() => send(s));
+    return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -137,7 +140,10 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     } catch (e: any) {
       patch(t.id, (x) => (e?.name === 'AbortError' ? { ...x, stopped: true } : { ...x, error: publicError(e?.message ?? String(e)) }));
     } finally {
-      patch(t.id, (x) => ({ ...x, running: false, elapsedMs: Date.now() - x.startedAt }));
+      patch(t.id, (x) => ({
+        ...x, running: false, elapsedMs: Date.now() - x.startedAt,
+        error: x.error ?? (x.final || x.stopped ? null : 'The run ended before an answer. Try again.'),
+      }));
     }
   }
 
@@ -275,7 +281,8 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
 
   return (
     <section className="space-y-8">
-      <div className="pb-40">{/* room so the sticky composer never covers the last turn */}
+      <h1 className="sr-only">Analysis of {subjectOf(turns)}</h1>
+      <div className="pb-56">{/* room so the sticky composer (up to ~215px) never covers the last turn */}
       <Thread
         turns={turns} hasLlm={hasLlm}
         onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
@@ -286,11 +293,11 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
       </div>
       <form onSubmit={(ev) => { ev.preventDefault(); send(q); }} className={`sticky bottom-4 z-10 ${box}`}>
         <textarea
-          ref={qRef} rows={1} value={q} maxLength={MAX_Q} disabled={running}
+          ref={qRef} rows={1} value={q} maxLength={MAX_Q} readOnly={running} aria-disabled={running} // not disabled: keeps focus while a turn runs
           onChange={(ev) => setQ(ev.target.value)}
           onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); send(q); } }}
           placeholder={`Ask a follow-up about ${subjectOf(turns)}…`} aria-label="Ask a follow-up"
-          className="block max-h-[168px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-[#0A1F33]/35 disabled:cursor-not-allowed"
+          className="block max-h-[168px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
         />
         <div className="flex items-center justify-between gap-2 pt-1 pr-2.5 pb-2.5 pl-3">
           <button type="button" onClick={newAnalysis} disabled={running} className={`rounded-sm px-2 py-1.5 text-[13px] ${muted} hover:text-[#0A1F33] disabled:opacity-40 disabled:hover:text-[#0A1F33]/55 ${focus}`}>New analysis</button>

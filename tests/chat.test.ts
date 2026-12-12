@@ -63,6 +63,7 @@ describe('chat model', () => {
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import Thread from '../app/analyze/Thread';
+import { count } from '../app/analyze/RunView';
 
 describe('Thread', () => {
   it('renders a finished strategy turn and a running follow-up, no vendor words', () => {
@@ -103,7 +104,16 @@ describe('fix round 1', () => {
     const html = renderToString(createElement(Thread, { turns, hasLlm: true, onToggle() {}, onRetry() {} }));
     expect(html).toContain('1 web call · 2 credits · 7s');
     expect(html).not.toContain('0 analysis');
-    expect(html).toContain('1 step');
+    expect(html).toMatch(/1 step(?!s)/);
     expect(html).not.toContain('3 steps · 2 credits');
+  });
+});
+
+describe('count', () => {
+  it('pluralizes and drops zero unless kept', () => {
+    expect(count(1, 'step')).toBe('1 step');
+    expect(count(2, 'step')).toBe('2 steps');
+    expect(count(0, 'x')).toBe('');
+    expect(count(0, 'credit', true)).toBe('0 credits');
   });
 });
