@@ -1,5 +1,5 @@
 import { beforeAll, expect, test, vi } from 'vitest';
-import { decodeSession, encodeSession, isAllowed, safeNext } from '@/lib/auth';
+import { decodeSession, encodeSession, isAllowed, safeNext } from '../lib/auth';
 
 beforeAll(() => { process.env.AUTH_SECRET = 'x'.repeat(32); });
 
