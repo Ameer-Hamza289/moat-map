@@ -1,5 +1,5 @@
 'use client';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckIcon, CopyIcon, DownloadIcon, Loader2Icon, SearchIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import { Button } from '@/components/ui/button';
@@ -54,7 +54,7 @@ function describeInput(input: any): string {
   return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
 }
 
-export default function ResearchApp({ examples, compareExamples, strategyExamples, writer }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string }) {
+export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string }) {
   const [company, setCompany] = useState('');
   const [mode, setMode] = useState<Mode>('strategy');
   const [companyB, setCompanyB] = useState('');
@@ -65,6 +65,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [running, setRunning] = useState(false);
   const [credits, setCredits] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
+  const autoRan = useRef(false);
 
   const [sender, setSender] = useState({ name: '', company: '', offer: '', goal: 'Book a 15-minute intro call' });
   const [email, setEmail] = useState<Email | null>(null);
@@ -72,6 +73,12 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [emailError, setEmailError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [reportCopied, setReportCopied] = useState(false);
+
+  // Arrived from the landing page with ?startup=… : start the analysis once.
+  useEffect(() => {
+    if (initialStartup?.trim() && !autoRan.current) { autoRan.current = true; run(initialStartup.trim()); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function run(c: string, b?: string) {
     const compare = mode === 'compare';

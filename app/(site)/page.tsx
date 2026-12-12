@@ -17,7 +17,7 @@ function Chip({ n }: { n: number }) {
 
 function StartForm({ id }: { id: string }) {
   return (
-    <form action="/" method="get" className="flex w-full max-w-xl flex-col gap-2 sm:flex-row">
+    <form action="/analyze" method="get" className="flex w-full max-w-xl flex-col gap-2 sm:flex-row">
       <label htmlFor={id} className="sr-only">Your startup’s website</label>
       <input
         id={id}
@@ -48,7 +48,7 @@ export default function LandingDraft() {
     <>
       {/* Nav */}
       <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
-        <a href="/landing" className={`${display} flex items-center gap-2 text-lg font-semibold`}>
+        <a href="/" className={`${display} flex items-center gap-2 text-lg font-semibold`}>
           <span className="relative grid size-7 place-items-center rounded-lg bg-[#0B3A5E]">
             <span className="absolute inset-x-1.5 top-[55%] h-px bg-[#BFE3FA]" />
             <span className="size-2 -translate-y-1 rounded-full bg-[#7CC8F5]" />
@@ -60,7 +60,7 @@ export default function LandingDraft() {
           <a href="#output" className="hover:text-[#0A1F33]">What you get</a>
           <a href="#sources" className="hover:text-[#0A1F33]">Sources</a>
         </nav>
-        <a href="/" className="rounded-lg border border-[#0B3A5E]/20 bg-white px-4 py-2 text-sm font-medium transition hover:border-[#1D9BF0] hover:text-[#0B6DB7]">Open the app</a>
+        <a href="/analyze" className="rounded-lg border border-[#0B3A5E]/20 bg-white px-4 py-2 text-sm font-medium transition hover:border-[#1D9BF0] hover:text-[#0B6DB7]">Open the app</a>
       </header>
 
       {/* Hero */}
