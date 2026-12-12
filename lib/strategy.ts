@@ -8,8 +8,7 @@
 //   7. Diffs against the last run for the same startup and lists what changed.
 // LLM steps run on the configured provider (Groq by default); small extraction steps use worker models.
 // With no LLM key, Olostep llm_extract and Answers do the thinking instead.
-import { promises as fs } from 'fs';
-import path from 'path';
+import { load, save as store } from './store';
 import type { AgentEvent } from './agent';
 import { getLLM, parseJsonObject, providerLabel, LLMUnavailableError, type LLM } from './llm';
 import { fence, sanitizeJson, UNTRUSTED_POLICY } from './guard';
@@ -23,7 +22,6 @@ import { normalizeCitations } from './critic';
 const N_COMPETITORS = Number(process.env.STRATEGY_COMPETITORS ?? 3);
 const MAX_CREDITS = Number(process.env.STRATEGY_MAX_CREDITS ?? 250);
 const N_PLANS = Number(process.env.STRATEGY_PLANS ?? 3);
-const SNAPSHOT_DIR = process.env.STRATEGY_DATA_DIR ?? path.join(process.cwd(), '.data', 'strategy');
 const REDDIT_PER_COMPANY = Number(process.env.VOICE_REDDIT_PER_COMPANY ?? 2);
 const VOICE_DOMAINS = ['reddit.com', 'news.ycombinator.com', 'g2.com', 'capterra.com', 'trustpilot.com', 'producthunt.com'];
 const YEAR = new Date().getFullYear();
@@ -97,6 +95,8 @@ export type StrategyOptions = {
   maxCredits?: number;
   /** Resume a failed run from its checkpoint: completed stages are reused, not re-run (no credits spent on them). */
   resume?: string;
+  /** Who started the run (their email): a checkpoint can only be resumed by its owner. */
+  owner?: string;
   /** Test hook: throw at the start of this stage, to exercise crash handling and resume. */
   faultAt?: Stage;
 };
@@ -107,6 +107,7 @@ type OwnDoc = { n: number; key: string; md: string };
 type Voice = { complaints: Complaint[]; threads: number; stats?: VoiceStats };
 type CheckpointData = {
   runId: string;
+  owner?: string;
   input: string;
   website?: string;
   sources: Src[];
@@ -123,8 +124,10 @@ type CheckpointData = {
 
 export async function* runStrategy(input: string, opts: StrategyOptions = {}): AsyncGenerator<AgentEvent | StrategyFinal> {
   const track = opts.track ?? true;
-  const resumed = opts.resume ? await loadCheckpoint(opts.resume) : null;
-  if (opts.resume && !resumed) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
+  const found = opts.resume ? await loadCheckpoint(opts.resume) : null;
+  const resumed = found && (!found.owner || found.owner === opts.owner) ? found : null;
+  // No checkpoint (the run stopped before its first stage finished): start over if we know the startup.
+  if (opts.resume && !resumed && !input) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
   input = resumed?.input ?? input;
   const run = new Run('strategy', input, opts.maxCredits ?? MAX_CREDITS);
   const llm = getLLM('main');
@@ -142,8 +145,8 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
   const since = (mark: number) => run.credits - mark;
   let mark = 0;
 
-  // Checkpoint: every completed stage is written to .data/runs/<run id>.checkpoint.json with the sources so far.
-  const ck: CheckpointData = { runId: run.id, input, website: resumed?.website, sources, stages: { ...(resumed?.stages ?? {}) } };
+  // Checkpoint: every completed stage is saved (lib/store.ts) with the sources so far.
+  const ck: CheckpointData = { runId: run.id, owner: opts.owner, input, website: resumed?.website, sources, stages: { ...(resumed?.stages ?? {}) } };
   const done = <K extends keyof CheckpointData['stages']>(k: K) => ck.stages[k] !== undefined;
   const save = async <K extends keyof CheckpointData['stages']>(k: K, v: NonNullable<CheckpointData['stages'][K]>) => {
     ck.stages[k] = v;
@@ -170,6 +173,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
 
   let finished = false;
   try {
+    yield { type: 'run', runId: run.id }; // lets the client resume this run if the page is closed mid-way
     yield { type: 'text', text: resumed
       ? `Picking up where the last attempt stopped: ${Object.keys(resumed.stages).length} finished steps are reused, not re-run.`
       : `Plan: read your site, find ${N_COMPETITORS} competitors, research them and what customers complain about, then write a gap report and implementation plans. Web data: Olostep. Reasoning: ${writer}. Budget: ${run.creditCap} credits. Run id: ${run.id}.` };
@@ -356,7 +360,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       ...critic.stats, complaints: vc.complaints.length, threads: vc.threads, sources: sources.length, competitors: research.length, plans: plans.length, voice: vc.stats,
       degraded, resumedFrom: resumed?.runId ?? null,
     };
-    const trace = await run.save(undefined, { status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
+    const trace = await run.save({ status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
     const text = renderReport({ me: profile, website, intel: research, complaints: vc.complaints, analysis, plans, changes, prev, sources, writer, cost });
     finished = true;
     yield {
@@ -367,7 +371,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     // Crash: keep the trace and the checkpoint, and tell the caller how to resume.
     finished = true;
     const message = String(e?.message ?? e);
-    await run.save(undefined, { status: 'failed', error: message, completed: Object.keys(ck.stages), checkpoint: checkpointPath(run.id) });
+    await run.save({ status: 'failed', error: message, completed: Object.keys(ck.stages) });
     yield {
       type: 'error',
       message: `${message}. Progress is saved (completed: ${Object.keys(ck.stages).join(', ') || 'nothing yet'}); resume with {"resume":"${run.id}"}.`,
@@ -375,25 +379,17 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     } as AgentEvent;
   } finally {
     // The client stopped reading (closed the tab or pressed Stop): still keep the trace.
-    if (!finished) await run.save(undefined, { status: 'aborted', completed: Object.keys(ck.stages), checkpoint: checkpointPath(run.id) });
+    if (!finished) await run.save({ status: 'aborted', completed: Object.keys(ck.stages) });
   }
 }
 
 // ---------- Checkpoints ----------
 
-const RUNS_DIR = () => process.env.RUNS_DIR ?? path.join(process.cwd(), '.data', 'runs');
-const checkpointPath = (runId: string) => path.join(RUNS_DIR(), `${runId.replace(/[^\w.-]/g, '')}.checkpoint.json`);
-
 async function saveCheckpoint(ck: CheckpointData) {
-  try {
-    await fs.mkdir(RUNS_DIR(), { recursive: true });
-    await fs.writeFile(checkpointPath(ck.runId), JSON.stringify(ck));
-  } catch {}
+  try { await store('checkpoints', ck.runId, ck); } catch {}
 }
 
-async function loadCheckpoint(runId: string): Promise<CheckpointData | null> {
-  try { return JSON.parse(await fs.readFile(checkpointPath(runId), 'utf8')); } catch { return null; }
-}
+const loadCheckpoint = (runId: string) => load<CheckpointData>('checkpoints', runId);
 
 // ---------- 1. Profile ----------
 
@@ -740,13 +736,9 @@ async function planIdeas(llm: LLM | null, me: Profile, ideas: Idea[], a: Analysi
 
 // ---------- 7. Snapshots and diff ----------
 
-async function loadSnapshot(host: string): Promise<Snapshot | null> {
-  try { return JSON.parse(await fs.readFile(path.join(SNAPSHOT_DIR, `${host}.json`), 'utf8')); } catch { return null; }
-}
-async function saveSnapshot(host: string, s: Snapshot) {
-  await fs.mkdir(SNAPSHOT_DIR, { recursive: true });
-  await fs.writeFile(path.join(SNAPSHOT_DIR, `${host}.json`), JSON.stringify(s, null, 2));
-}
+// One snapshot per site (shared by everyone who analyzes it: it holds public web data only).
+const loadSnapshot = (host: string) => load<Snapshot>('snapshots', host);
+const saveSnapshot = (host: string, s: Snapshot) => store('snapshots', host, s);
 
 export function diffSnapshots(prev: Snapshot, cur: Snapshot): string[] {
   const out: string[] = [];

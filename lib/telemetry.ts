@@ -1,12 +1,11 @@
 // Run-scoped telemetry: one ledger per agent run with every Olostep call and LLM call as a span.
 // - Budget guardrail: Olostep calls reserve credits before they are sent; past the cap they throw BudgetExceeded.
 // - Cost report: credits and tokens per step and per model, priced in USD (lib/pricing.ts).
-// - Trace: the run's spans are written to .data/runs/<id>.json for debugging and evaluation.
+// - Trace: the run's spans are saved (MongoDB `runs`, or .data/runs/<id>.json without a database; lib/store.ts) for debugging and evaluation.
 // Context flows through AsyncLocalStorage, so lib/olostep.ts and lib/llm.ts record spans without
 // threading a run object through every helper. Work is attributed to a step by wrapping it in run.step().
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { promises as fs } from 'fs';
-import path from 'path';
+import { save } from './store';
 import { llmUsd, olostepUsd } from './pricing';
 
 export type OlostepSpan = { kind: 'olostep'; step: string; endpoint: string; credits: number; cached: boolean; ms: number; ok: boolean; error?: string };
@@ -105,13 +104,10 @@ export class Run {
     };
   }
 
-  /** Write the full trace (spans + cost report) to <dir>/<id>.json. Best effort. */
-  async save(dir = process.env.RUNS_DIR ?? path.join(process.cwd(), '.data', 'runs'), extra: Record<string, unknown> = {}) {
+  /** Save the full trace (spans + cost report). Best effort; returns where it went. */
+  async save(extra: Record<string, unknown> = {}) {
     try {
-      await fs.mkdir(dir, { recursive: true });
-      const file = path.join(dir, `${this.id}.json`);
-      await fs.writeFile(file, JSON.stringify({ id: this.id, kind: this.kind, input: this.input, cost: this.report(), ...extra, spans: this.spans }, null, 2));
-      return file;
+      return await save('runs', this.id, { id: this.id, kind: this.kind, input: this.input, cost: this.report(), ...extra, spans: this.spans });
     } catch {
       return null;
     }

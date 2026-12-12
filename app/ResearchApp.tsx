@@ -1,9 +1,12 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { ArrowRightIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import { publicError } from './analyze/run-view';
+import type { NotionState } from './analyze/Thread';
+import { connectNotion } from './analyze/notion-client';
 import { buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
@@ -33,16 +36,29 @@ const inkBtn = `rounded-xl bg-[#0A1F33] px-4 py-2 text-sm font-semibold text-whi
 const stopBtn = `rounded-xl border ${rule} bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3F9FE] ${focus} inline-flex items-center gap-2`;
 const box = `rounded-2xl border ${rule} bg-white shadow-[0_1px_0_rgba(11,58,94,.1),0_12px_32px_-18px_rgba(11,58,94,.35)] transition-shadow focus-within:border-[#1D9BF0] focus-within:shadow-[0_0_0_4px_rgba(29,155,240,.12)]`;
 
-export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { hasLlm: boolean; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
+const SAVE_EVERY_MS = 5000; // while a run is going
+const saveable = (turns: Turn[]) => turns.map(({ running, ...t }) => t);
+// A turn saved mid-run whose page was closed: reopen it as stopped, so Try again resumes it.
+const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error) }));
+
+export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup, initialMode }: {
+  hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string; initialMode?: 'strategy' | 'one';
+}) {
+  const router = useRouter();
   const [company, setCompany] = useState('');
   const [mode, setMode] = useState<Mode>(initialMode ?? 'strategy');
   const [companyB, setCompanyB] = useState('');
   const [q, setQ] = useState(''); // the follow-up being typed
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>(() => reopen(initialTurns));
+  const idRef = useRef(chatId); // this chat's id; set on first save for a new chat
+  const dirty = useRef(false); // a turn ran since the last save
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
+  const saving = useRef<Promise<unknown>>(Promise.resolve()); // saves go out one at a time, in order
   const [tab, setTab] = useState(0); // compare turn: 0 = comparison, 1 = A, 2 = B
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [notion, setNotion] = useState<NotionState | null>(null);
   const abortRef = useRef<AbortController | null>(null); // the running turn's
-  const nextId = useRef(0);
   const qRef = useRef<HTMLTextAreaElement>(null);
 
   const [sender, setSender] = useState({ name: '', company: '', offer: '', goal: 'Book a 15-minute intro call' });
@@ -71,8 +87,47 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     return () => clearInterval(iv);
   }, [running]);
 
-  // Leaving the page stops the running turn's stream.
-  useEffect(() => () => abortRef.current?.abort(), []);
+  // Save this chat's turns as they are now. A new chat gets its id and URL on its first save.
+  function saveChat(final: boolean) {
+    const ts = turnsRef.current;
+    if (!ts.length) return;
+    const isNew = !idRef.current;
+    const id = (idRef.current ??= crypto.randomUUID());
+    const first = ts[0];
+    const body = JSON.stringify({ title: (first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text).slice(0, 300), turns: saveable(ts) });
+    saving.current = saving.current
+      .then(() => fetch(`/api/chats/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }))
+      .then((r) => {
+        if (!r.ok) throw new Error(String(r.status));
+        // replaceState, not router.replace: changing the route would remount this page and drop the run on screen.
+        if (isNew && location.pathname === '/analyze') history.replaceState(null, '', `/analyze/${id}`);
+        if (isNew || final) dispatchEvent(new Event('chats-changed')); // the sidebar reloads its list
+      })
+      .catch((e) => console.error('Saving the chat failed:', e));
+  }
+
+  // While a run is going, save its progress every few seconds, so closing the page loses at most that much.
+  useEffect(() => {
+    if (!running) return;
+    const iv = setInterval(() => saveChat(false), SAVE_EVERY_MS);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+
+  // Save when a turn finishes (done, failed or stopped).
+  useEffect(() => {
+    if (running || !dirty.current) return;
+    dirty.current = false;
+    saveChat(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [running]);
+
+  // Leaving the page (another chat, New analysis) saves the running turn's progress, then stops its stream.
+  useEffect(() => () => {
+    if (turnsRef.current.some((t) => t.running)) saveChat(true);
+    abortRef.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // When a turn finishes, put the cursor back in the follow-up box.
   useEffect(() => {
@@ -99,10 +154,11 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     const kind: TurnKind = turns.length ? 'followup' : mode;
     if (!text.trim() || running || (kind === 'compare' && !b?.trim())) return;
     const t: Turn = {
-      id: String(++nextId.current), kind, text: text.trim(), b: kind === 'compare' ? b!.trim() : undefined,
+      id: crypto.randomUUID(), kind, text: text.trim(), b: kind === 'compare' ? b!.trim() : undefined,
       steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false,
     };
     setTurns((ts) => [...ts, t]);
+    dirty.current = true;
     if (kind === 'followup') setQ('');
     stream(t, turns);
   }
@@ -116,13 +172,14 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     const kept = old.resume ? old.steps.filter((s) => s.kind !== 'tool' || s.summary) : [];
     const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
     patch(id, () => t);
+    dirty.current = true;
     stream(t, turns.slice(0, i));
   }
 
   async function stream(t: Turn, before: Turn[]) {
     const [url, body] = t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
-      : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume } : { startup: t.text }) : { company: t.text }];
+      : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
     const ac = new AbortController();
     abortRef.current = ac;
@@ -170,7 +227,10 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
         break;
       case 'error':
         // publicError drops vendor names and the API resume hint; Try again resumes a strategy run from its checkpoint.
-        patch(id, (t) => ({ ...t, error: publicError(e.message), resume: (e as any).runId }));
+        patch(id, (t) => ({ ...t, error: publicError(e.message), resume: (e as any).runId ?? t.resume }));
+        break;
+      case 'run': // a strategy run's id, so Try again can resume it even after the page was closed
+        patch(id, (t) => ({ ...t, resume: e.runId }));
         break;
     }
   }
@@ -209,6 +269,21 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     URL.revokeObjectURL(a.href);
   }
 
+  // Send to Notion: connect in a popup first if needed (keeps this page's turns), then create the page.
+  async function sendToNotion(t: Turn, text: string, retried = false) {
+    setNotion({ id: t.id, state: 'busy' });
+    const title = t.kind === 'followup' ? subjectOf(turns) : reportOf(t, tab)?.company ?? t.text;
+    const res = await fetch('/api/notion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markdown: text, title }) }).catch(() => null);
+    const j = await res?.json().catch(() => ({})) ?? {};
+    if (j.url) return setNotion({ id: t.id, state: 'done', url: j.url });
+    if (j.connect && !retried) {
+      const r = await connectNotion();
+      if (r === 'connected') return sendToNotion(t, text, true);
+      return setNotion({ id: t.id, state: 'error', error: r === 'blocked' ? 'Allow pop-ups to connect Notion.' : 'Notion wasn’t connected.' });
+    }
+    setNotion({ id: t.id, state: 'error', error: j.error ?? 'Couldn’t reach Notion.' });
+  }
+
   function copyReport(t: Turn, text: string) {
     navigator.clipboard.writeText(text);
     setCopiedId(t.id);
@@ -217,6 +292,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
 
   function newAnalysis() {
     if (running) return;
+    if (idRef.current) return router.push('/analyze'); // a new page (keyed by chat id in the route)
     setTurns([]); setQ(''); setTab(0); setEmail(null); setEmailError(null);
   }
 
@@ -290,7 +366,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
       <Thread
         turns={turns} hasLlm={hasLlm}
         onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
-        onCopy={copyReport} onDownload={download} copiedId={copiedId}
+        onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={sendToNotion} notion={notion}
         tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
         outreachId={outreachTurn?.id ?? null} outreach={outreach}
       />

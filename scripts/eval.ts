@@ -111,7 +111,7 @@ ${o.results.map((r) => r.metrics
   const verdicts = ok.filter((r) => r.judge?.verdict).map((r) => `- **${r.id}:** ${r.judge!.verdict}`);
   if (verdicts.length) { L.push(`## Judge verdicts`); L.push(verdicts.join('\n')); }
   L.push(`## Method`);
-  L.push(`- Golden set: \`eval/golden.json\` (startup URL + hand-curated competitor domains).\n- Each case runs the real agent with fresh competitor discovery (\`track: false\`) and its own credit cap; the whole eval has a budget.\n- Automated metrics: \`lib/eval/metrics.ts\` (unit-tested). Judge: \`lib/eval/judge.ts\`, rubric below, on a different model family from the writer.\n- Traces for every run are in \`.data/runs/\` (not committed).\n\n<details><summary>Judge rubric</summary>\n\n\`\`\`\n${RUBRIC}\n\`\`\`\n</details>`);
+  L.push(`- Golden set: \`eval/golden.json\` (startup URL + hand-curated competitor domains).\n- Each case runs the real agent with fresh competitor discovery (\`track: false\`) and its own credit cap; the whole eval has a budget.\n- Automated metrics: \`lib/eval/metrics.ts\` (unit-tested). Judge: \`lib/eval/judge.ts\`, rubric below, on a different model family from the writer.\n- Traces for every run are in MongoDB \`runs\` (or \`.data/runs/\` without a database; not committed).\n\n<details><summary>Judge rubric</summary>\n\n\`\`\`\n${RUBRIC}\n\`\`\`\n</details>`);
   return L.join('\n\n') + '\n';
 }
 

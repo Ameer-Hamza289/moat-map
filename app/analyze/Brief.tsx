@@ -245,7 +245,7 @@ function Index({ sections }: { sections: { id: string; label: string }[] }) {
   );
 }
 
-export default function Brief({ final, onCopy, onDownload, copied }: { final: StrategyFinal; onCopy(): void; onDownload(): void; copied: boolean }) {
+export default function Brief({ final, onCopy, onDownload, copied, notion }: { final: StrategyFinal; onCopy(): void; onDownload(): void; copied: boolean; notion?: ReactNode }) {
   const { profile, competitors, analysis: a, plans, changes, cost, quality } = final.strategy;
   const [hot, setHot] = useState<number | null>(null);
   const [sections] = useState(() => sectionsFor(final.strategy, final.sources.length));
@@ -267,6 +267,7 @@ export default function Brief({ final, onCopy, onDownload, copied }: { final: St
               </p>
               <button type="button" onClick={onCopy} className={btn}>{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}{copied ? 'Copied' : 'Copy Markdown'}</button>
               <button type="button" onClick={onDownload} className={btn}><DownloadIcon className="size-3.5" />Download .md</button>
+              {notion}
             </div>
           </header>
 
