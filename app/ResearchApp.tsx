@@ -6,7 +6,7 @@ import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
-import { connectNotion } from './analyze/notion-client';
+import { connectNotion, NOTION_ENABLED } from './analyze/notion-client';
 import { briefOf, buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
@@ -374,7 +374,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       <Thread
         turns={turns} hasLlm={hasLlm}
         onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
-        onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={sendToNotion} notion={notion}
+        onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={NOTION_ENABLED ? sendToNotion : undefined} notion={notion}
         tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
         outreachId={outreachTurn?.id ?? null} outreach={outreach}
       />

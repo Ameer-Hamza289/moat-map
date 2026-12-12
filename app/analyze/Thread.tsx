@@ -45,7 +45,7 @@ export function reportOf(t: Turn, tab: number): Report | null {
   return { company: f.meta?.company ?? t.text, text: f.text, sources: f.sources ?? [] };
 }
 
-export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null, onNotion = () => {}, notion = null }: {
+export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null, onNotion, notion = null }: {
   onNotion?(t: Turn, text: string): void; notion?: NotionState | null;
   turns: Turn[]; hasLlm: boolean; onToggle(id: string): void; onRetry(id: string): void;
   onCopy?(t: Turn, text: string): void; onDownload?(t: Turn, text: string): void; copiedId?: string | null;
@@ -82,7 +82,7 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
               />
             )}
 
-            {f && strategy && <Brief final={f as StrategyFinal} onCopy={() => onCopy(t, f.text)} onDownload={() => onDownload(t, f.text)} copied={copiedId === t.id} notion={<NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, f.text)} className={`${mono} inline-flex items-center gap-1.5 text-xs text-[#0A1F33]/60 hover:text-[#0A1F33] ${focus}`} />} />}
+            {f && strategy && <Brief final={f as StrategyFinal} onCopy={() => onCopy(t, f.text)} onDownload={() => onDownload(t, f.text)} copied={copiedId === t.id} notion={onNotion && <NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, f.text)} className={`${mono} inline-flex items-center gap-1.5 text-xs text-[#0A1F33]/60 hover:text-[#0A1F33] ${focus}`} />} />}
 
             {f && !strategy && (
               <div className={side ? 'grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]' : ''}>
@@ -104,7 +104,7 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
                     <MessageActions>
                       <MessageAction label="Copy" tooltip="Copy as Markdown" onClick={() => onCopy(t, text)}>{copiedId === t.id ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}</MessageAction>
                       <MessageAction label="Download" tooltip="Download .md" onClick={() => onDownload(t, text)}><DownloadIcon className="size-4" /></MessageAction>
-                      <NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, text)} className={`${mono} ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${muted} hover:bg-[#0A1F33]/5 hover:text-[#0A1F33] ${focus}`} />
+                      {onNotion && <NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, text)} className={`${mono} ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${muted} hover:bg-[#0A1F33]/5 hover:text-[#0A1F33] ${focus}`} />}
                     </MessageActions>
                   </Message>
                   {t.kind !== 'followup' && ( // a follow-up's done line already says this

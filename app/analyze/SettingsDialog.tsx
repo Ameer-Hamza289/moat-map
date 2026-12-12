@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { connectNotion } from './notion-client';
+import { connectNotion, NOTION_ENABLED } from './notion-client';
 
 export type User = { email: string; name?: string; picture?: string };
 type Status = { configured: boolean; connected: boolean; workspace: string | null };
@@ -20,7 +20,7 @@ export default function SettingsDialog({ user, open, onOpenChange, tab = 'profil
   const [error, setError] = useState<string | null>(null);
 
   const load = () => fetch('/api/notion').then((r) => (r.ok ? r.json() : null)).then(setStatus).catch(() => setStatus(null));
-  useEffect(() => { if (open) { setError(null); load(); } }, [open]);
+  useEffect(() => { if (open && NOTION_ENABLED) { setError(null); load(); } }, [open]);
 
   async function connect() {
     setBusy(true); setError(null);
@@ -41,12 +41,12 @@ export default function SettingsDialog({ user, open, onOpenChange, tab = 'profil
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Your account and connected apps.</DialogDescription>
+          <DialogDescription>{NOTION_ENABLED ? 'Your account and connected apps.' : 'Your account.'}</DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue={tab}>
+        <Tabs defaultValue={NOTION_ENABLED ? tab : 'profile'}>
           <TabsList>
             <TabsTrigger value="profile">Profile</TabsTrigger>
-            <TabsTrigger value="integrations">Integrations</TabsTrigger>
+            {NOTION_ENABLED && <TabsTrigger value="integrations">Integrations</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="profile" className="pt-4">
@@ -63,7 +63,7 @@ export default function SettingsDialog({ user, open, onOpenChange, tab = 'profil
             <p className="mt-4 text-xs text-muted-foreground">Your name and picture come from your Google account.</p>
           </TabsContent>
 
-          <TabsContent value="integrations" className="pt-4">
+          {NOTION_ENABLED && <TabsContent value="integrations" className="pt-4">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
               <div className="min-w-0">
                 <p className="font-semibold">Notion</p>
@@ -82,7 +82,7 @@ export default function SettingsDialog({ user, open, onOpenChange, tab = 'profil
               )}
             </div>
             {error && <p role="alert" className="mt-3 text-destructive">{error}</p>}
-          </TabsContent>
+          </TabsContent>}
         </Tabs>
       </DialogContent>
     </Dialog>
