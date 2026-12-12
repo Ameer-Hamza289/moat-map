@@ -7,7 +7,7 @@ import Thread, { reportOf } from './analyze/Thread';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
 import { connectNotion } from './analyze/notion-client';
-import { buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
+import { briefOf, buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
@@ -177,7 +177,10 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   }
 
   async function stream(t: Turn, before: Turn[]) {
-    const [url, body] = t.kind === 'followup'
+    // A follow-up in a strategy chat is routed on the server: answered from the brief when it can be, small talk costs nothing.
+    const [url, body] = t.kind === 'followup' && before[0]?.kind === 'strategy'
+      ? ['/api/strategy', { startup: t.text, brief: briefOf(before), goal: buildFollowUpGoal(before, t.text) }]
+      : t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
       : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
