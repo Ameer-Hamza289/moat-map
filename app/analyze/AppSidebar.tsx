@@ -33,7 +33,7 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" render={<Link href="/analyze" />} tooltip={appName}>
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-[#0A1F33]"><span className="size-2.5 rounded-full bg-[#1D9BF0]" /></span>
+              <img src="/logo-mark.png" alt="" className="size-8 shrink-0" />
               <span className="truncate font-semibold">{appName}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

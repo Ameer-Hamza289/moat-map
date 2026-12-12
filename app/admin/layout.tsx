@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ShieldCheck, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { APP_NAME } from '@/lib/config';
 import { getSession } from '@/lib/auth';
 import { feedback } from '@/lib/db';
@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     <div className="min-h-dvh bg-[#F3F9FE] text-[#0A1F33] lg:flex">
       <aside className="flex flex-col gap-4 bg-[#0A1F33] p-4 lg:sticky lg:top-0 lg:h-dvh lg:w-60 lg:shrink-0">
         <div className="flex items-center gap-2 px-2 text-white">
-          <ShieldCheck className="size-5 text-[#1D9BF0]" aria-hidden />
+          <img src="/apple-icon.png" alt="" className="size-7 rounded-md" />
           <div className="leading-tight">
             <p className="text-sm font-semibold">{APP_NAME}</p>
             <p className="text-[11px] text-white/50">Admin console</p>

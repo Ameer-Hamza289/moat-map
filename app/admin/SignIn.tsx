@@ -1,5 +1,4 @@
 // The admin sign-in form, shown on /admin to anyone without the admin session.
-import { ShieldCheck } from 'lucide-react';
 import { APP_NAME } from '@/lib/config';
 
 const ERRORS: Record<string, string> = {
@@ -14,7 +13,7 @@ export default function SignIn({ error }: { error?: string }) {
     <main className="grid min-h-dvh place-items-center bg-[#0A1F33] px-5">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-2xl">
         <div className="flex items-center gap-2">
-          <ShieldCheck className="size-6 text-[#1D9BF0]" aria-hidden />
+          <img src="/logo-mark.png" alt="" className="size-9" />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-[#0A1F33]">Admin sign-in</h1>
             <p className="text-xs text-[#0A1F33]/60">{APP_NAME}</p>
