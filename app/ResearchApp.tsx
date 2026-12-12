@@ -1,8 +1,19 @@
 'use client';
 import { useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { CheckIcon, CopyIcon, DownloadIcon, Loader2Icon, SearchIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Message, MessageContent, MessageResponse, MessageActions, MessageAction } from '@/components/ai-elements/message';
+import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
+import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai-elements/sources';
+import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
+import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from '@/components/ai-elements/chain-of-thought';
 
 type Step =
   | { kind: 'thinking' | 'text'; text: string }
@@ -53,7 +64,6 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [credits, setCredits] = useState(0);
-  const [showThinking, setShowThinking] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const [sender, setSender] = useState({ name: '', company: '', offer: '', goal: 'Book a 15-minute intro call' });
@@ -61,6 +71,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [reportCopied, setReportCopied] = useState(false);
 
   async function run(c: string, b?: string) {
     const compare = mode === 'compare';
@@ -141,8 +152,11 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     }
   }
 
-  const visibleSteps = steps.filter((s) => showThinking || s.kind !== 'thinking');
   const isStrategy = !!final && 'strategy' in final;
+  const thinking = steps.filter((s) => s.kind === 'thinking').map((s) => (s as { text: string }).text).join('\n\n');
+  const timeline = steps.filter((s) => s.kind !== 'thinking');
+  const lastIdx = timeline.length - 1;
+  const submitLabel = mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research';
 
   function download() {
     if (!final) return;
@@ -155,112 +169,138 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     URL.revokeObjectURL(a.href);
   }
 
+  function copyReport() {
+    navigator.clipboard.writeText(current?.text ?? final?.text ?? '');
+    setReportCopied(true);
+    setTimeout(() => setReportCopied(false), 1500);
+  }
+
+  const sources = current && final?.reports ? final.reports[tab - 1]?.sources : final?.sources;
+
   return (
-    <section>
-      <div className="modes">
-        <button className={mode === 'strategy' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('strategy')}>Analyze my startup</button>
-        <button className={mode === 'one' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('one')}>Research a company</button>
-        <button className={mode === 'compare' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('compare')}>Compare two</button>
-      </div>
-      <form onSubmit={(ev) => { ev.preventDefault(); run(company, companyB); }} className="search">
-        <input
-          value={company}
-          onChange={(ev) => setCompany(ev.target.value)}
-          placeholder={PLACEHOLDER[mode]}
-          autoFocus
-        />
-        {mode === 'compare' && <span className="vs">vs</span>}
-        {mode === 'compare' && <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" />}
-        <button type="submit" disabled={running || !company.trim() || (mode === 'compare' && !companyB.trim())}>{running ? 'Working…' : mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research'}</button>
-        {running && <button type="button" className="ghost" onClick={() => abortRef.current?.abort()}>Stop</button>}
+    <section className="space-y-6">
+      <Tabs value={mode} onValueChange={(v) => !running && setMode(v as Mode)}>
+        <TabsList>
+          <TabsTrigger value="strategy" disabled={running}>Analyze my startup</TabsTrigger>
+          <TabsTrigger value="one" disabled={running}>Research a company</TabsTrigger>
+          <TabsTrigger value="compare" disabled={running}>Compare two</TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <form onSubmit={(ev) => { ev.preventDefault(); run(company, companyB); }} className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input value={company} onChange={(ev) => setCompany(ev.target.value)} placeholder={PLACEHOLDER[mode]} autoFocus className="h-10" />
+        {mode === 'compare' && <span className="text-sm text-muted-foreground">vs</span>}
+        {mode === 'compare' && <Input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" className="h-10" />}
+        {running ? (
+          <Button type="button" variant="outline" className="h-10" onClick={() => abortRef.current?.abort()}><SquareIcon className="size-4" />Stop</Button>
+        ) : (
+          <Button type="submit" className="h-10" disabled={!company.trim() || (mode === 'compare' && !companyB.trim())}><SearchIcon className="size-4" />{submitLabel}</Button>
+        )}
       </form>
-      <div className="row">
-        <div className="examples">
-          {mode === 'strategy'
-            ? strategyExamples.map((ex) => (
-                <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
-              ))
-            : mode === 'one'
-            ? examples.map((ex) => (
-                <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
-              ))
-            : compareExamples.map(([x, y]) => (
-                <button key={x + y} className="chip" disabled={running} onClick={() => { setCompany(x); setCompanyB(y); run(x, y); }}>{x} vs {y}</button>
-              ))}
-        </div>
-      </div>
-      {mode === 'strategy' && !final && !running && (
-        <p className="muted small">The agent reads your site, finds your competitors on its own, researches their pricing, launches and what customers complain about, then writes a cited gap report, ranked ideas and implementation plans. Takes 2-4 minutes and about 120 Olostep credits.</p>
+
+      <Suggestions>
+        {mode === 'strategy' && strategyExamples.map((ex) => <Suggestion key={ex} suggestion={ex} disabled={running} onClick={run} />)}
+        {mode === 'one' && examples.map((ex) => <Suggestion key={ex} suggestion={ex} disabled={running} onClick={run} />)}
+        {mode === 'compare' && compareExamples.map(([x, y]) => (
+          <Suggestion key={x + y} suggestion={`${x} vs ${y}`} disabled={running} onClick={() => { setCompany(x); setCompanyB(y); run(x, y); }} />
+        ))}
+      </Suggestions>
+
+      {mode === 'strategy' && !final && !running && steps.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          The agent reads your site, finds your competitors on its own, researches their pricing, launches and what customers complain about, then writes a cited gap report, ranked ideas and implementation plans. Takes 2-4 minutes and about 120 Olostep credits.
+        </p>
       )}
-      <p className="muted small">Reasoning: {writer} · Olostep credits this run: <b>{credits}</b></p>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span>Reasoning: {writer}</span>
+        <Badge variant="secondary">Olostep credits this run: {credits}</Badge>
+      </div>
 
       {steps.length > 0 && (
-        <>
-          <ol className="steps">
-            {visibleSteps.map((st, i) =>
+        <ChainOfThought defaultOpen>
+          <ChainOfThoughtHeader>{running ? 'Working…' : `Done · ${timeline.filter((s) => s.kind === 'tool').length} steps`}</ChainOfThoughtHeader>
+          <ChainOfThoughtContent>
+            {timeline.map((st, i) =>
               st.kind === 'tool' ? (
-                <li key={i} className={`step tool ${st.ok === false ? 'bad' : ''}`}>
-                  <span className="dot">{st.summary ? (st.ok ? '✓' : '✗') : <span className="spin" />}</span>
-                  <div>
-                    <b>{TOOL_LABEL[st.name] ?? st.name}</b> <code>{describeInput(st.input)}</code>
-                    {st.summary && <div className="muted small">{st.summary} · {st.credits} credits</div>}
-                  </div>
-                </li>
+                <ChainOfThoughtStep
+                  key={i}
+                  icon={st.summary ? (st.ok ? CheckIcon : XIcon) : Loader2Icon}
+                  status={st.summary ? 'complete' : 'active'}
+                  label={<span className={st.ok === false ? 'text-destructive' : undefined}>{TOOL_LABEL[st.name] ?? st.name} <code className="rounded bg-muted px-1.5 py-0.5 text-xs break-all">{describeInput(st.input)}</code></span>}
+                  description={st.summary ? `${st.summary} · ${st.credits} credits` : undefined}
+                />
               ) : (
-                <li key={i} className={`step ${st.kind}`}>
-                  <span className="dot">{st.kind === 'thinking' ? '💭' : '→'}</span>
-                  <div className={st.kind === 'thinking' ? 'muted small' : ''}>{st.text}</div>
-                </li>
+                <ChainOfThoughtStep key={i} status={i === lastIdx && running ? 'active' : 'complete'} label={st.text} />
               ),
             )}
-            {running && !final && <li className="step muted"><span className="dot"><span className="spin" /></span>Working…</li>}
-          </ol>
-          {steps.some((s) => s.kind === 'thinking') && (
-            <button className="link small" onClick={() => setShowThinking((v) => !v)}>{showThinking ? 'Hide' : 'Show'} model reasoning</button>
-          )}
-        </>
+          </ChainOfThoughtContent>
+        </ChainOfThought>
       )}
 
-      {error && <div className="error">{error}</div>}
+      {thinking && (
+        <Reasoning isStreaming={running && !final}>
+          <ReasoningTrigger />
+          <ReasoningContent>{thinking}</ReasoningContent>
+        </Reasoning>
+      )}
+
+      {error && <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
 
       {final && (
-        <div className={isStrategy ? 'grid single' : 'grid'}>
-          <article className="result">
-            <div className="actions">
-              <button className="ghost small" onClick={download}>Download .md</button>
-              <button className="ghost small" onClick={() => navigator.clipboard.writeText(current?.text ?? final.text)}>Copy</button>
-            </div>
+        <div className={isStrategy ? 'grid gap-5' : 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]'}>
+          <div className="min-w-0 space-y-4">
             {final.reports && (
-              <div className="tabs">
-                {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => (
-                  <button key={t + i} className={tab === i ? 'tab on' : 'tab'} onClick={() => { setTab(i); setEmail(null); }}>{t}</button>
-                ))}
-              </div>
+              <Tabs value={String(tab)} onValueChange={(v) => { setTab(Number(v)); setEmail(null); }}>
+                <TabsList>
+                  {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => <TabsTrigger key={t + i} value={String(i)}>{t}</TabsTrigger>)}
+                </TabsList>
+              </Tabs>
             )}
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{current?.text ?? final.text}</ReactMarkdown>
-            <p className="muted small">{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
-          </article>
+            <Message from="assistant">
+              <MessageContent className="rounded-xl border bg-card p-6">
+                <MessageResponse>{current?.text ?? final.text}</MessageResponse>
+              </MessageContent>
+              <MessageActions>
+                <MessageAction label="Copy" tooltip="Copy as Markdown" onClick={copyReport}>{reportCopied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}</MessageAction>
+                <MessageAction label="Download" tooltip="Download .md" onClick={download}><DownloadIcon className="size-4" /></MessageAction>
+              </MessageActions>
+            </Message>
+            <p className="text-xs text-muted-foreground">{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
+            {sources && sources.length > 0 && (
+              <Sources>
+                <SourcesTrigger count={sources.length} />
+                <SourcesContent>
+                  {sources.map((u) => <Source key={u} href={u} title={u.replace(/^https?:\/\//, '')} />)}
+                </SourcesContent>
+              </Sources>
+            )}
+          </div>
 
-          {!isStrategy && <aside className="outreach">
-            <h3>Personalized outreach</h3>
-            <p className="muted small">{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
-            <label>Your name<input value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></label>
-            <label>Your company<input value={sender.company} onChange={(e) => setSender({ ...sender, company: e.target.value })} placeholder="Acme Analytics" /></label>
-            <label>What you offer<textarea rows={2} value={sender.offer} onChange={(e) => setSender({ ...sender, offer: e.target.value })} placeholder="Usage-based billing analytics for dev-tool companies" /></label>
-            <label>Goal<input value={sender.goal} onChange={(e) => setSender({ ...sender, goal: e.target.value })} /></label>
-            <button onClick={writeEmail} disabled={emailBusy || !current}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</button>
-            {emailError && <div className="error">{emailError}</div>}
-            {email && (
-              <div className="email">
-                <div><span className="muted small">Subject</span><br /><b>{email.subject}</b></div>
-                <pre>{email.body}</pre>
-                <div className="row">
-                  <button className="ghost" onClick={() => { navigator.clipboard.writeText(`Subject: ${email.subject}\n\n${email.body}`); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</button>
-                  <span className="muted small">by {email.writer}{email.credits ? ` · ${email.credits} credits` : ''}</span>
-                </div>
-              </div>
-            )}
-          </aside>}
+          {!isStrategy && (
+            <Card className="h-fit lg:sticky lg:top-4">
+              <CardHeader><CardTitle>Personalized outreach</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
+                <div className="space-y-1.5"><Label>Your name</Label><Input value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></div>
+                <div className="space-y-1.5"><Label>Your company</Label><Input value={sender.company} onChange={(e) => setSender({ ...sender, company: e.target.value })} placeholder="Acme Analytics" /></div>
+                <div className="space-y-1.5"><Label>What you offer</Label><Textarea rows={2} value={sender.offer} onChange={(e) => setSender({ ...sender, offer: e.target.value })} placeholder="Usage-based billing analytics for dev-tool companies" /></div>
+                <div className="space-y-1.5"><Label>Goal</Label><Input value={sender.goal} onChange={(e) => setSender({ ...sender, goal: e.target.value })} /></div>
+                <Button className="w-full" onClick={writeEmail} disabled={emailBusy || !current}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</Button>
+                {emailError && <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{emailError}</div>}
+                {email && (
+                  <div className="space-y-2 border-t pt-3">
+                    <div><span className="text-xs text-muted-foreground">Subject</span><br /><b>{email.subject}</b></div>
+                    <pre className="whitespace-pre-wrap rounded-lg border bg-muted/50 p-3 font-sans text-sm">{email.body}</pre>
+                    <div className="flex items-center gap-3">
+                      <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(`Subject: ${email.subject}\n\n${email.body}`); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</Button>
+                      <span className="text-xs text-muted-foreground">by {email.writer}{email.credits ? ` · ${email.credits} credits` : ''}</span>
+                    </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
     </section>
