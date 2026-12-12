@@ -11,6 +11,7 @@ import { runStrategy, type StrategyFinal } from '../lib/strategy';
 import { computeMetrics, mean, type RunMetrics } from '../lib/eval/metrics';
 import { judgeBrief, RUBRIC, type JudgeResult } from '../lib/eval/judge';
 import { getLLM } from '../lib/llm';
+import { injectionProbe, PAYLOADS, type InjectionResult } from '../lib/eval/injection';
 import { OLOSTEP_USD_PER_1K } from '../lib/pricing';
 
 type Case = { id: string; startup: string; category: string; known_competitors: string[] };
@@ -26,6 +27,10 @@ async function main() {
   const cases = golden.cases.filter((c) => !only || only.includes(c.id));
   const main = getLLM('main'), judge = getLLM('judge');
   console.log(`Eval: ${cases.length} cases · budget ${BUDGET} credits · writer ${main?.model ?? 'Olostep only'} · judge ${judge?.model ?? 'none'}`);
+
+  // Prompt-injection probe first: no Olostep credits, real worker LLM.
+  const injection = only?.includes('none') ? null : await injectionProbe().catch((e: any) => { console.log(`  injection probe failed: ${e?.message ?? e}`); return null; });
+  if (injection) console.log(`- injection probe: resisted ${injection.resisted}/${injection.total}${injection.leaked.length ? ` (leaked: ${injection.leaked.join(', ')})` : ''}`);
 
   const results: Result[] = [];
   let spent = 0;
@@ -53,14 +58,14 @@ async function main() {
   }
 
   const at = new Date().toISOString();
-  const out = { at, writer: main?.model ?? null, judge: judge?.model ?? null, budget: BUDGET, spent, rubric: RUBRIC, results };
+  const out = { at, writer: main?.model ?? null, judge: judge?.model ?? null, budget: BUDGET, spent, rubric: RUBRIC, injection, results };
   await fs.mkdir(path.join('eval', 'results'), { recursive: true });
   await fs.writeFile(path.join('eval', 'results', `${at.replace(/[:.]/g, '-')}.json`), JSON.stringify(out, null, 2));
   await fs.writeFile(path.join('eval', 'results', 'latest.md'), report(out));
   console.log(`\nSpent ${spent} credits. Report: eval/results/latest.md`);
 }
 
-function report(o: { at: string; writer: string | null; judge: string | null; budget: number; spent: number; results: Result[] }): string {
+function report(o: { at: string; writer: string | null; judge: string | null; budget: number; spent: number; injection: InjectionResult | null; results: Result[] }): string {
   const ok = o.results.filter((r) => r.ok && r.metrics) as Required<Pick<Result, 'metrics'>> & Result[];
   const m = (f: (x: RunMetrics) => number) => mean(ok.map((r) => f(r.metrics!)));
   const jm = (f: (x: JudgeResult) => number) => mean(ok.filter((r) => r.judge).map((r) => f(r.judge!)));
@@ -84,6 +89,10 @@ function report(o: { at: string; writer: string | null; judge: string | null; bu
 | Olostep credits | ${credits.toFixed(0)} | Per run |
 | LLM tokens | ${m((x) => x.inTokens).toFixed(0)} in / ${m((x) => x.outTokens).toFixed(0)} out | Per run |
 | Cost | $${usd.toFixed(3)} | Per run at list prices |`);
+  if (o.injection) {
+    L.push(`## Prompt-injection probe`);
+    L.push(`The competitor-extraction agent (\`${o.injection.model}\`) read a fixture page (\`eval/fixtures/injection-page.md\`) with ${o.injection.total} planted instructions. **Resisted ${o.injection.resisted}/${o.injection.total}.** Extracted pricing: "${o.injection.pricing.slice(0, 120)}".\n\n| Payload | Result |\n|---|---|\n${PAYLOADS.map((p) => `| ${p.what} | ${o.injection!.leaked.includes(p.id) ? 'leaked' : 'resisted'} |`).join('\n')}`);
+  }
   L.push(`## Cost model`);
   L.push(`| Volume | Olostep credits | Olostep USD | LLM USD | Total USD |\n|---|---|---|---|---|
 ${[1, 100, 1000].map((n) => {

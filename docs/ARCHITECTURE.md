@@ -223,6 +223,9 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | Hallucinated citation | The critic drops the citation, and drops the item if it has none left |
 | Budget reached | `BudgetExceeded` is thrown before the call; optional steps are skipped; the run still finishes with what it has |
 | No LLM key | Olostep-only mode: `llm_extract` + Answers replace the LLM steps ([ADR 0004](adr/0004-olostep-only-fallback.md)) |
+| LLM provider down mid-run | Failover per call to the next keyed provider, with a 60 s circuit breaker; if all are down, the stage re-runs on Olostep and the brief says which stages degraded ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)) |
+| Unhandled error or client disconnect | The trace is saved as `failed` or `aborted`; completed stages are checkpointed and `{"resume": run id}` continues without redoing them ([ADR 0011](adr/0011-stage-checkpoints-and-resume.md)) |
+| Prompt injection in a scraped page | Fenced `<source>` blocks, an untrusted-data policy in every prompt, an instruction filter with flags on the ledger, and no tools in the strategy agents ([ADR 0010](adr/0010-prompt-injection-defense.md)) |
 
 **Observability:**
 - Every run writes `.data/runs/<run-id>.json` with every span: step, endpoint or model, credits, tokens, latency, retries, errors and schema outcomes.
@@ -269,6 +272,9 @@ How the eval is set up:
 | [0006](adr/0006-run-ledger-with-asynclocalstorage.md) | A run ledger through AsyncLocalStorage for cost and tracing |
 | [0007](adr/0007-budget-guardrail-before-the-call.md) | The budget is reserved before each call, not counted after |
 | [0008](adr/0008-evaluation-golden-set-metrics-and-judge.md) | Evaluation through a golden set, automated metrics and a cross-family LLM judge |
+| [0009](adr/0009-llm-failover-and-circuit-breaker.md) | Per-call LLM failover across providers, a circuit breaker, then Olostep |
+| [0010](adr/0010-prompt-injection-defense.md) | Prompt-injection defense: fence, policy, filter, measured by an eval probe |
+| [0011](adr/0011-stage-checkpoints-and-resume.md) | Stage checkpoints, traces saved on failure, and resume by run id |
 
 ## 11. Known limits and next steps
 
