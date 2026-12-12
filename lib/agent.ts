@@ -1,5 +1,5 @@
-// The agent loop: Claude (tool use) + Olostep tools. Yields events the UI streams.
-import Anthropic from '@anthropic-ai/sdk';
+// The agent loop: any LLM from lib/llm.ts (Groq, Claude, OpenAI-compatible) + Olostep tools. Yields events the UI streams.
+import { getLLM, providerLabel, type ChatMessage, type LLM } from './llm';
 import { TOOLS, runTool } from './tools';
 import { SYSTEM_PROMPT, MAX_STEPS, MAX_CREDITS } from './config';
 
@@ -11,75 +11,74 @@ export type AgentEvent =
   | { type: 'final'; text: string; sources: string[]; credits: number; steps: number }
   | { type: 'error'; message: string };
 
-const MODEL = process.env.ANTHROPIC_MODEL ?? 'claude-opus-5-5';
-const EFFORT = (process.env.AGENT_EFFORT ?? 'medium') as 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+export type AgentOptions = {
+  llm?: LLM;
+  system?: string;
+  maxSteps?: number;
+  maxCredits?: number;
+  /** Olostep credits already spent by earlier stages of the same run (counts toward maxCredits). */
+  creditsSpent?: number;
+  /** Sources already gathered by earlier stages. */
+  sources?: string[];
+};
 
-type Msg = Anthropic.Beta.Messages.BetaMessageParam;
+export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGenerator<AgentEvent> {
+  const llm = opts.llm ?? getLLM();
+  if (!llm) throw new Error('No LLM key set. Add GROQ_API_KEY or ANTHROPIC_API_KEY, or run Olostep-only.');
+  const maxSteps = opts.maxSteps ?? MAX_STEPS;
+  const maxCredits = opts.maxCredits ?? MAX_CREDITS;
+  const messages: ChatMessage[] = [{ role: 'user', content: goal }];
+  const sources = new Set<string>(opts.sources ?? []);
+  let credits = opts.creditsSpent ?? 0;
+  const toolChars = Math.max(1500, Math.floor(llm.contextChars / 6));
 
-export async function* runAgent(goal: string, history: Msg[] = []): AsyncGenerator<AgentEvent> {
-  const client = new Anthropic(); // reads ANTHROPIC_API_KEY
-  const messages: Msg[] = [...history, { role: 'user', content: goal }];
-  const sources = new Set<string>();
-  let credits = 0;
-
-  for (let step = 1; step <= MAX_STEPS; step++) {
-    const lastStep = step === MAX_STEPS;
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      system: SYSTEM_PROMPT,
-      tools: TOOLS,
-      // On the last allowed step, forbid tools so the agent must answer.
-      tool_choice: lastStep ? { type: 'none' } : { type: 'auto' },
-      thinking: { type: 'adaptive', display: 'summarized' },
-      output_config: { effort: EFFORT },
-      // If a safety classifier declines, the API re-runs the turn on a fallback model.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      messages,
-    });
-
-    // Echo the full assistant turn back (thinking blocks included) on the next request.
-    messages.push({ role: 'assistant', content: response.content as any });
-
-    for (const block of response.content) {
-      if (block.type === 'thinking' && block.thinking) yield { type: 'thinking', text: block.thinking };
+  for (let step = 1; step <= maxSteps; step++) {
+    const lastStep = step === maxSteps;
+    const ask = () =>
+      llm.chat({
+        system: opts.system ?? SYSTEM_PROMPT,
+        messages,
+        tools: TOOLS,
+        // On the last allowed step, forbid tools so the agent must answer.
+        toolChoice: lastStep ? 'none' : 'auto',
+      });
+    let res;
+    try {
+      res = await ask();
+    } catch (e: any) {
+      // Request too large (Groq free tier: ~8k tokens per request): shrink earlier tool results and retry once.
+      if (!/\b413\b|too large|context length/i.test(String(e?.message))) throw e;
+      for (const m of messages) if (m.role === 'tool') for (const r of m.results) r.content = r.content.slice(0, 700);
+      res = await ask();
     }
+    messages.push(res.message);
 
-    if (response.stop_reason === 'refusal') {
-      yield { type: 'error', message: 'The model declined this request.' };
+    if (res.thinking) yield { type: 'thinking', text: res.thinking };
+    if (res.refused) {
+      yield { type: 'error', message: `${providerLabel(llm.provider)} declined this request.` };
       return;
     }
 
-    const toolUses = response.content.filter(
-      (b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === 'tool_use',
-    );
-    const text = response.content
-      .filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === 'text')
-      .map((b) => b.text)
-      .join('\n')
-      .trim();
-
-    if (response.stop_reason === 'pause_turn') continue;
-
-    if (toolUses.length === 0) {
-      yield { type: 'final', text: text || '(no answer)', sources: [...sources], credits, steps: step };
+    if (res.toolCalls.length === 0) {
+      yield { type: 'final', text: res.text || '(no answer)', sources: [...sources], credits, steps: step };
       return;
     }
-    if (text) yield { type: 'text', text };
+    if (res.text) yield { type: 'text', text: res.text };
 
-    for (const t of toolUses) yield { type: 'tool_call', id: t.id, name: t.name, input: t.input };
+    for (const t of res.toolCalls) yield { type: 'tool_call', id: t.id, name: t.name, input: t.input };
 
-    // Run parallel tool calls concurrently; return all results in ONE user message.
+    // Run parallel tool calls concurrently; return all results together.
     const results = await Promise.all(
-      toolUses.map(async (t) => {
-        if (credits >= MAX_CREDITS) {
-          return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${MAX_CREDITS} reached. Do not call more tools; write the final answer now.`, credits: 0 };
+      res.toolCalls.map(async (t) => {
+        if (credits >= maxCredits) {
+          return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0 };
         }
         try {
-          const out = await runTool(t.name, (t.input ?? {}) as Record<string, any>);
+          const out = await runTool(t.name, t.input ?? {});
           out.sources.forEach((s) => sources.add(s));
-          return { t, ok: true, summary: out.summary, content: out.content, credits: out.credits };
+          // Keep tool results inside the model's request budget (matters on Groq's free tier).
+          const content = out.content.length > toolChars ? `${out.content.slice(0, toolChars)}\n…(truncated)` : out.content;
+          return { t, ok: true, summary: out.summary, content, credits: out.credits };
         } catch (e: any) {
           return { t, ok: false, summary: `Error: ${e?.message ?? e}`, content: `Tool error: ${e?.message ?? e}`, credits: 0 };
         }
@@ -90,16 +89,7 @@ export async function* runAgent(goal: string, history: Msg[] = []): AsyncGenerat
       credits += r.credits;
       yield { type: 'tool_result', id: r.t.id, name: r.t.name, summary: r.summary, credits: r.credits, ok: r.ok };
     }
-
-    messages.push({
-      role: 'user',
-      content: results.map((r) => ({
-        type: 'tool_result' as const,
-        tool_use_id: r.t.id,
-        content: r.content,
-        is_error: !r.ok,
-      })),
-    });
+    messages.push({ role: 'tool', results: results.map((r) => ({ id: r.t.id, name: r.t.name, content: r.content, isError: !r.ok })) });
   }
-  yield { type: 'error', message: `Stopped after ${MAX_STEPS} steps without a final answer.` };
+  yield { type: 'error', message: `Stopped after ${maxSteps} steps without a final answer.` };
 }

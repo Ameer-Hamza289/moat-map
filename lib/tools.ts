@@ -1,16 +1,16 @@
-// Agent tools: JSON-schema definitions Claude sees + executors that call Olostep.
+// Agent tools: provider-neutral JSON-schema definitions the LLM sees + executors that call Olostep.
 // Add a problem-specific tool tomorrow by appending to TOOLS and EXECUTORS.
-import type Anthropic from '@anthropic-ai/sdk';
+import type { ToolDef } from './llm';
 import { searchWeb, readUrl, extractFromUrl, mapSite, quickAnswer } from './olostep';
 
 export type ToolOutput = { summary: string; content: string; credits: number; sources: string[] };
 
-export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
+export const TOOLS: ToolDef[] = [
   {
     name: 'web_search',
     description:
       'Search the live web and get the top results with their page content (markdown) in one call. Default first move for finding sources. Costs ~20 Olostep credits, so prefer one well-phrased query over many.',
-    input_schema: {
+    parameters: {
       type: 'object',
       properties: {
         query: { type: 'string', description: 'Natural-language search query' },
@@ -23,7 +23,7 @@ export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
   {
     name: 'read_url',
     description: 'Read one known web page in full as markdown. Cheap (1 credit). Use after search or map when you need the whole page.',
-    input_schema: {
+    parameters: {
       type: 'object',
       properties: { url: { type: 'string', description: 'Absolute URL' } },
       required: ['url'],
@@ -33,7 +33,7 @@ export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
     name: 'extract',
     description:
       'Pull typed fields from one page with an LLM extractor (10 credits). Use when you need structured values (prices, contacts, specs). Pass a JSON schema of the fields you want.',
-    input_schema: {
+    parameters: {
       type: 'object',
       properties: {
         url: { type: 'string' },
@@ -46,7 +46,7 @@ export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
   {
     name: 'list_site_urls',
     description: "List the URLs on one website ranked by relevance to a query (1 credit). Use to find a site's pricing, careers, docs or blog pages before reading them.",
-    input_schema: {
+    parameters: {
       type: 'object',
       properties: {
         url: { type: 'string', description: 'Site root, e.g. https://notion.so' },
@@ -59,7 +59,7 @@ export const TOOLS: Anthropic.Beta.Messages.BetaTool[] = [
     name: 'quick_answer',
     description:
       'Get a short web-grounded answer with sources for ONE factual question (20 credits, the most expensive tool). Use for single facts, not inside loops.',
-    input_schema: {
+    parameters: {
       type: 'object',
       properties: { question: { type: 'string' } },
       required: ['question'],
