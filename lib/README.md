@@ -121,6 +121,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `LLM_FAILOVER` | on | `off` disables failover to other providers with keys |
 | `LLM_CIRCUIT_MS` | `60000` | How long a failed provider is skipped |
 | `LLM_TRIES` | `6` | Tries per LLM call before it counts as an outage |
+| `VOICE_REDDIT_PER_COMPANY` | `2` | Reddit threads searched per company for complaints (about 15 + n credits each); `0` turns it off |
 
 ## Testing
 

@@ -97,7 +97,7 @@ flowchart LR
 | 1 | Own-site reader + profiler | `maps`, `scrapes` | worker | `ProfileSchema` |
 | 2 | Competitor finder | `answers` (`json_format`), `searches` as fallback | none | Parsed with a regex into `{name, website}`, then de-duplicated and the user's own domain removed |
 | 3 | Competitor researcher | `maps`, `scrapes`, `searches` | worker (rotated) | `CompetitorExtractSchema` |
-| 4 | Complaint miner | `searches` + `scrape_options` + `include_domains` | worker | `ComplaintsSchema`; each complaint must cite a thread that was read |
+| 4 | Complaint miner | `searches` + `scrape_options` + `include_domains` | worker | `ComplaintsSchema`; each complaint must cite a thread that was read, quote it verbatim (checked in code) and name a known company; fixed themes with severity feed a company × theme pain matrix ([ADR 0012](adr/0012-verified-voice-of-the-customer.md)) |
 | 5 | Gap analyst | none | main | `AnalysisSchema` |
 | 6 | Critic | none | none (deterministic code) | Drops items without a valid citation id |
 | 7 | Planner | none | main | `PlansSchema` |
@@ -194,6 +194,7 @@ The report is rendered from the structured objects in code (`renderReport`), not
 | Competitor discovery (Answers) | 20 | — | 0.010 |
 | Competitors ×3 (map, 2 scrapes, news search each) | 57 | 7.5k / 3.3k | 0.035 |
 | Complaints (2 searches with content) | 40 | 2.9k / 2.4k | 0.021 |
+| Complaints: Reddit per company (4 × 2 threads) | ~68 | (in the row above) | 0.034 |
 | Gap analysis | 0 | 1.7k / 3.2k | 0.003 |
 | Plans | 0 | 0.7k / 2.9k | 0.002 |
 | **Total** | **~101–121** | **~16k / 13k** | **~$0.06** |
@@ -219,7 +220,8 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | Groq 413 (request too large) | Inputs are budgeted per provider (`contextChars`). The tool loop retries once with smaller tool results. |
 | Groq `json_validate_failed` | Retry in plain mode and parse leniently (`parseJsonObject`) |
 | LLM returns invalid or partial JSON | Schema repair, then defaults, and the outcome is recorded |
-| A worker extracts no complaints | Retry once on the other worker model |
+| A worker extracts few complaints that pass the checks | Retry once on the other worker model (fewer than 6 kept) |
+| Paraphrased or invented complaint quote | Dropped: the quote must be found word for word on the cited page; counted as `voice.unverified` |
 | Hallucinated citation | The critic drops the citation, and drops the item if it has none left |
 | Budget reached | `BudgetExceeded` is thrown before the call; optional steps are skipped; the run still finishes with what it has |
 | No LLM key | Olostep-only mode: `llm_extract` + Answers replace the LLM steps ([ADR 0004](adr/0004-olostep-only-fallback.md)) |
@@ -275,6 +277,7 @@ How the eval is set up:
 | [0009](adr/0009-llm-failover-and-circuit-breaker.md) | Per-call LLM failover across providers, a circuit breaker, then Olostep |
 | [0010](adr/0010-prompt-injection-defense.md) | Prompt-injection defense: fence, policy, filter, measured by an eval probe |
 | [0011](adr/0011-stage-checkpoints-and-resume.md) | Stage checkpoints, traces saved on failure, and resume by run id |
+| [0012](adr/0012-verified-voice-of-the-customer.md) | Verified voice of the customer: verbatim quotes checked in code, fixed themes, pain matrix |
 
 ## 11. Known limits and next steps
 

@@ -14,6 +14,10 @@ export type RunMetrics = {
   externalEvidenceRate: number;
   /** Share of ideas citing a customer complaint thread. */
   complaintBackedRate: number;
+  /** Share of proposed complaints whose verbatim quote was found on the cited page. */
+  quoteVerifiedRate: number;
+  /** Share of companies (startup + competitors) with at least one verified complaint. */
+  complaintCoverage: number;
   /** Share of LLM JSON outputs valid on the first try (rest were repaired or defaulted). */
   schemaValidRate: number;
   /** Share of plans with ≥3 phases, ≥3 bottlenecks that each have a solution, ≥2 metrics and ≥3 first-week tasks. */
@@ -70,6 +74,8 @@ export function computeMetrics(final: StrategyFinal, known: string[], seconds: n
     badRefRate: ratio(q.badRefs, q.refs),
     externalEvidenceRate: ratio(ideas.filter((i) => i.evidence.some((n) => baseDomain(sourceUrl.get(n) ?? '') !== own)).length, ideas.length),
     complaintBackedRate: ratio(ideas.filter((i) => i.evidence.some((n) => voiceIds.has(n))).length, ideas.length),
+    quoteVerifiedRate: ratio(q.voice?.verified ?? 0, q.voice?.proposed ?? 0),
+    complaintCoverage: ratio(q.voice?.covered ?? 0, q.voice?.companies ?? 0),
     schemaValidRate: ratio(s.cost.schema.valid, s.cost.schema.checked),
     planCompleteness: ratio(s.plans.filter(completePlan).length, s.plans.length),
     ideas: ideas.length,
