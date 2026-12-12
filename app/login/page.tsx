@@ -9,9 +9,7 @@ const ERRORS: Record<string, string> = {
   state: 'Your sign-in link expired. Please try again.',
   google: "Google didn't confirm your account. Please try again.",
   denied: "This Google account doesn't have access.",
-  admin: 'Wrong admin email or password.',
   blocked: 'This account has been suspended. Contact support if you think this is a mistake.',
-  locked: 'Too many sign-in attempts. Try again in 15 minutes.',
 };
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
@@ -42,22 +40,6 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           </svg>
           Continue with Google
         </a>
-        <div className="my-6 flex items-center gap-3 text-xs text-[#0A1F33]/45">
-          <span className="h-px flex-1 bg-[#0A1F33]/10" />Admin<span className="h-px flex-1 bg-[#0A1F33]/10" />
-        </div>
-        <form action="/api/auth/admin" method="post" className="space-y-3 text-left">
-          <label className="block text-sm font-medium text-[#0A1F33]">
-            Email
-            <input name="email" type="email" required autoComplete="username" className="mt-1 w-full rounded-xl border border-[#0A1F33]/15 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]" />
-          </label>
-          <label className="block text-sm font-medium text-[#0A1F33]">
-            Password
-            <input name="password" type="password" required autoComplete="current-password" className="mt-1 w-full rounded-xl border border-[#0A1F33]/15 px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]" />
-          </label>
-          <button type="submit" className="w-full rounded-xl bg-[#0A1F33] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#0A1F33]/90 focus-visible:outline-2 focus-visible:outline-[#1D9BF0]">
-            Sign in as admin
-          </button>
-        </form>
         <a href="/" className="mt-6 inline-block text-sm text-[#0A1F33]/55 hover:text-[#0A1F33]">← Back home</a>
       </div>
     </main>

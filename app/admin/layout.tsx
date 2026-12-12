@@ -7,9 +7,11 @@ import { Nav } from './client';
 
 export const dynamic = 'force-dynamic';
 
-// The admin shell: a dark sidebar with the sections, the page on the right. proxy.ts admits only the admin session.
+// The admin shell: a dark sidebar with the sections, the page on the right.
+// Without the admin session proxy.ts lets through only /admin itself, whose page renders the sign-in form: no shell, no data.
 export default async function AdminLayout({ children }: { children: ReactNode }) {
-  const session = (await getSession())!;
+  const session = await getSession();
+  if (!session?.admin) return children;
   const openFeedback = await feedback().then((c) => c.countDocuments({ resolvedAt: null })).catch(() => 0);
   return (
     <div className="min-h-dvh bg-[#F3F9FE] text-[#0A1F33] lg:flex">

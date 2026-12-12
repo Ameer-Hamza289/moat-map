@@ -4,7 +4,9 @@ import { auditLog, daysAgo, fmt, limits, perDay, runs, today, usd, userDirectory
 import { chats, feedback } from '@/lib/db';
 import { stars } from '@/lib/ratings';
 import { LIMITS } from '@/lib/limits';
+import { getSession } from '@/lib/auth';
 import { Badge, BarChart, Empty, PageHeader, Panel, Stat, link } from './ui';
+import SignIn from './SignIn';
 
 async function load() {
   const [people, totalChats, chats7, openFb, bugs, runStats, credits, chatTrend, runTrend, latestFb, failed, activity] = await Promise.all([
@@ -27,7 +29,8 @@ async function load() {
   return { people, totalChats, chats7, openFb, bugs, r: runStats[0] ?? { n: 0, failed: 0, usd: 0, credits: 0, ms: 0 }, creditsToday: credits?.v ?? 0, chatTrend, runTrend, latestFb, failed, activity };
 }
 
-export default async function Overview() {
+export default async function Overview({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  if (!(await getSession())?.admin) return <SignIn error={(await searchParams).error} />;
   let data: Awaited<ReturnType<typeof load>>;
   try { data = await load(); } catch (e) {
     return <><PageHeader title="Overview" /><p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">Database unavailable: {(e as Error).message}</p></>;
