@@ -3,7 +3,7 @@ import { APP_NAME } from '@/lib/config';
 import Hero from './Hero';
 import Nav from './Nav';
 import { Reveal, ScrollDarken } from './motion';
-import { BeforeAfter, CtaGlow, HowSteps, RankedIdeas, SourcesDemo, Stagger } from './sections';
+import { BeforeAfter, CtaGlow, RankedIdeas, RunLog, SourcesDemo, Stagger } from './sections';
 
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -89,8 +89,8 @@ export default function Landing() {
       {/* How it works */}
       <section id="how" className="scroll-mt-24 bg-white py-24">
         <div className="mx-auto max-w-6xl px-5">
-          <Heading eyebrow="How it works" title="One URL in. Four jobs done for you." sub="Each one is a real call to the web, not a guess." />
-          <HowSteps />
+          <Heading eyebrow="How it works" title="Every finding comes from a real web call." sub="Here is one run, call by call." />
+          <RunLog />
         </div>
       </section>
 

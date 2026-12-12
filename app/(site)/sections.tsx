@@ -3,7 +3,7 @@
 // with reduced motion every one jumps straight to its final state.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useInView, useMotionValue, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
-import { CheckIcon, FileTextIcon, RadarIcon, SearchIcon, TargetIcon, XIcon } from 'lucide-react';
+import { CheckIcon, XIcon } from 'lucide-react';
 import { EASE } from './motion';
 
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -137,52 +137,54 @@ export function BeforeAfter() {
   );
 }
 
-/* ───────────── How it works ───────────── */
+/* ───────────── How it works: the Olostep calls of one run, streamed ───────────── */
 
-const STEPS = [
-  { icon: FileTextIcon, title: 'Read your site', text: 'Profiles what you sell, who it is for and what it costs.', api: 'olostep · maps + scrapes' },
-  { icon: RadarIcon, title: 'Find rivals', text: 'Picks your closest competitors and reads their pricing and launches.', api: 'olostep · answers' },
-  { icon: SearchIcon, title: 'Mine complaints', text: 'Finds what their customers, and yours, dislike, in forums and reviews.', api: 'olostep · searches' },
-  { icon: TargetIcon, title: 'Rank and plan', text: 'Scores ideas by impact, confidence and effort, then plans the top three.', api: 'your LLM · from cited data' },
-];
+// [endpoint, target, result, seconds]; the last line is the finished brief.
+const LOG = [
+  ['POST /v1/maps', 'cal.com', '12 pages', '0.8s'],
+  ['POST /v1/scrapes', 'cal.com/pricing', 'pricing read', '1.1s'],
+  ['POST /v1/answers', '“closest competitors to cal.com”', '3 rivals', '4.2s'],
+  ['POST /v1/scrapes', 'rival-b.com/pricing', '$15/seat', '1.3s'],
+  ['POST /v1/searches', 'rival-b support slow · reddit', '9 threads', '2.0s'],
+  ['POST /v1/searches', 'rival-b reviews · g2', '14 reviews', '1.8s'],
+  ['POST /v1/scrapes', 'news.ycombinator.com/item?id=…', 'launch found', '0.9s'],
+] as const;
 
-export function HowSteps() {
-  // A run passes through the four steps: each lights up, then is checked off.
-  const { ref, step } = useSequence(STEPS.length + 1, 650, 200);
+export function RunLog() {
+  // each line: appears pending (step = 2i+1), then resolves (step = 2i+2)
+  const { ref, step } = useSequence(LOG.length * 2 + 1, 330, 200);
+  const done = step > LOG.length * 2;
   return (
-    <div ref={ref} className="relative mt-12">
-      {/* track behind the icons (desktop) */}
-      <div aria-hidden className="absolute top-[38px] right-[12.5%] left-[12.5%] hidden h-0.5 rounded-full bg-[#DDEFFB] md:block">
-        <motion.span className="block h-full origin-left rounded-full bg-[#1D9BF0]" initial={{ scaleX: 0 }} animate={{ scaleX: Math.min(Math.max(step - 1, 0), 3) / 3 }} transition={{ duration: 0.6, ease: EASE }} />
-      </div>
-      <ol className="relative grid gap-4 md:grid-cols-4">
-        {STEPS.map((s, i) => {
-          const active = step === i + 1, done = step > i + 1;
+    <div ref={ref} className={`${mono} mt-12 text-[13px]`}>
+      <p className="flex items-center gap-3 border-b border-[#0B3A5E]/10 pb-3 text-xs text-[#0A1F33]/45">
+        <span className={`size-1.5 rounded-full ${done ? 'bg-[#2FA36B]' : 'animate-pulse bg-[#1D9BF0]'}`} />
+        run · cal.com · {done ? 'finished' : 'running'}
+      </p>
+      <ol>
+        {LOG.map(([api, target, result, t], i) => {
+          const shown = step >= 2 * i + 1, ok = step >= 2 * i + 2;
           return (
             <motion.li
-              key={s.title}
-              initial={{ opacity: 0, y: 16 }}
-              animate={step >= 1 ? { opacity: 1, y: 0 } : {}}
-              transition={{ duration: 0.5, ease: EASE, delay: i * 0.08 }}
-              className={`${card} relative p-5 transition-[border-color,box-shadow] duration-300 ${active ? 'border-[#1D9BF0] shadow-[0_0_0_4px_rgba(29,155,240,.14)]' : done ? 'border-[#1D9BF0]/40' : ''}`}
+              key={i}
+              className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-0.5 border-b border-dashed border-[#0B3A5E]/10 py-2.5 sm:grid-cols-[150px_1fr_120px_48px]"
+              initial={{ opacity: 0, x: -8 }} animate={shown ? { opacity: 1, x: 0 } : {}} transition={{ duration: 0.3, ease: EASE }}
             >
-              <div className="flex items-center justify-between">
-                <span className={`relative grid size-9 place-items-center rounded-[10px] transition-colors duration-300 ${active || done ? 'bg-[#1D9BF0] text-white' : 'bg-[#EAF6FE] text-[#0B6DB7]'}`}>
-                  <s.icon className="size-[18px]" />
-                  {active && <span className="absolute inset-0 animate-ping rounded-[10px] bg-[#1D9BF0]/40 motion-reduce:hidden" />}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className={`${mono} text-xs text-[#0A1F33]/35`}>0{i + 1}</span>
-                  <AnimatePresence>{done && <motion.span {...pop}><CheckIcon className="size-4 text-[#1D9BF0]" strokeWidth={2.5} /></motion.span>}</AnimatePresence>
-                </span>
-              </div>
-              <h3 className={`${display} mt-4 text-lg font-semibold`}>{s.title}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#0A1F33]/65">{s.text}</p>
-              <p className={`${mono} mt-4 inline-block rounded-md bg-[#F3F9FE] px-2 py-0.5 text-[11px] text-[#0B6DB7] ring-1 ring-[#1D9BF0]/15`}>{s.api}</p>
+              <span className="text-[#0B6DB7]">{api}</span>
+              <span className="col-span-2 truncate text-[#0A1F33]/70 sm:order-none sm:col-span-1 max-sm:order-last">{target}</span>
+              <span className={`transition-colors ${ok ? 'text-[#0A1F33]' : 'text-[#0A1F33]/35'}`}>{ok ? `✓ ${result}` : 'working…'}</span>
+              <span className="hidden text-right text-[#0A1F33]/40 sm:block">{ok ? t : ''}</span>
             </motion.li>
           );
         })}
       </ol>
+      <motion.p
+        className="mt-4 flex flex-wrap items-baseline gap-x-6 gap-y-1"
+        initial={{ opacity: 0, y: 6 }} animate={done ? { opacity: 1, y: 0 } : {}} transition={{ duration: 0.4, ease: EASE }}
+      >
+        <span className="font-semibold text-[#0A1F33]">✓ cited brief ready</span>
+        <span className="text-[#0A1F33]/50">3 ideas · 14 sources · 118 credits · 2m 41s</span>
+        <span className="text-[#0A1F33]/40">ranking by your LLM, from the cited data only</span>
+      </motion.p>
     </div>
   );
 }
