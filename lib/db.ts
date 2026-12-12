@@ -19,7 +19,11 @@ export type UserDoc = {
   blockedAt?: Date;
 };
 export const FEEDBACK_TYPES = ['bug', 'enhancement', 'feature', 'other'] as const;
-export type FeedbackDoc = { email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string; createdAt: Date; resolvedAt?: Date | null };
+export type FeedbackDoc = {
+  email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string;
+  rating?: number; // 1-5 stars, optional (lib/ratings)
+  createdAt: Date; resolvedAt?: Date | null;
+};
 export type ChatSummary = { id: string; title: string; updatedAt: string };
 
 // One client per process; cached on globalThis so dev hot reloads don't open a new pool each time.

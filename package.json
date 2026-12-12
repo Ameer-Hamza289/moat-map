@@ -12,6 +12,7 @@
     "eval": "tsx --env-file-if-exists=.env.local scripts/eval.ts",
     "timemachine": "tsx --env-file-if-exists=.env.local scripts/timemachine.ts",
     "eval:routing": "tsx --env-file-if-exists=.env.local scripts/eval-routing.ts",
+    "env:check": "tsx --env-file-if-exists=.env.local scripts/env-check.ts",
     "seed:admin": "tsx --env-file-if-exists=.env.local scripts/seed-admin.ts"
   },
   "dependencies": {

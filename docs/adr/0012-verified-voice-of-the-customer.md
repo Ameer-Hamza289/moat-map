@@ -31,7 +31,7 @@ All in `lib/voice.ts`. The checks are deterministic and cost no Olostep credits.
   - 7 of 7 proposed quotes were found on their pages, and 3 of 4 companies had at least one complaint.
   - Reddit contributed a complaint, where it had contributed none before.
   - The run cost 121 credits and $0.07.
-- **Known gaps, in the backlog:**
+- **Known gaps, in the [backlog](../../BACKLOG.md):**
   - Coverage per company depends on one shared competitor search.
   - Recency is not weighted.
   - A review site can host a same-name company's page.
