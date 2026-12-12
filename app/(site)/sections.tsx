@@ -57,15 +57,14 @@ const ROWS = [
 ] as const;
 
 function Scrap({ s, i, p }: { s: (typeof SCRAPS)[number]; i: number; p: MotionValue<number> }) {
-  const start = 0.12 + i * 0.05, end = start + 0.38;
-  const x = useTransform(p, [start, end], [0, 60]);
-  const opacity = useTransform(p, [start, end], [1, 0.12]);
-  const blur = useTransform(p, [start, end], ['blur(0px)', 'blur(3px)']);
+  const start = 0.45 + i * 0.04, end = start + 0.3;
+  const x = useTransform(p, [start, end], [0, 18]);
+  const opacity = useTransform(p, [start, end], [1, 0.6]);
   const font = s.font === 'display' ? display : s.font === 'mono' ? mono : '';
   return (
-    <motion.div className="absolute" style={{ ...(s.x < 0 ? { right: `${-s.x}%` } : { left: `${s.x}%` }), top: `${s.y}%`, x, opacity, filter: blur }}>
+    <motion.div className="absolute" style={{ ...(s.x < 0 ? { right: `${-s.x}%` } : { left: `${s.x}%` }), top: `${s.y}%`, x, opacity }}>
       <span className="ba-jitter" style={{ animationDelay: `${-i * 0.6}s`, rotate: `${s.r}deg` }}>
-        <span className={`${font} ${s.size} whitespace-nowrap text-[#0A1F33]/75`}>{s.t}</span>
+        <span className={`${font} ${s.size} whitespace-nowrap text-[#0A1F33]/80`}>{s.t}</span>
       </span>
       {s.note && (
         <span className={`${mono} mt-0.5 flex items-center gap-1 text-[10px] whitespace-nowrap text-[#B4431F]`}><XIcon className="size-3" />{s.note}</span>

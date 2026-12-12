@@ -57,8 +57,16 @@ Where to get keys:
 
 You can also use Claude (`ANTHROPIC_API_KEY`) or any OpenAI-compatible API. With no LLM key at all, the app runs in Olostep-only mode.
 
+### Sign-in (Google only)
+
+`/analyze` and the `/api/*` routes need a signed-in user. The landing page stays public.
+1. Google Cloud Console → APIs & Services → Credentials → **Create OAuth client ID** (type: Web application).
+2. Add the authorized redirect URI `http://localhost:3000/api/auth/callback`, plus `https://<your-domain>/api/auth/callback` for production.
+3. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `AUTH_SECRET` (`openssl rand -base64 32`) in `.env.local`.
+4. Optional: set `AUTH_ALLOWED_EMAILS=you@gmail.com` to let only that account in.
+
 ## Deploy (Vercel)
 
-Import the repo, add `OLOSTEP_API_KEY` and `GROQ_API_KEY`, and deploy. The streaming routes set `maxDuration = 300`.
+Import the repo, add `OLOSTEP_API_KEY`, `GROQ_API_KEY` and the Google sign-in vars above, and deploy. The streaming routes set `maxDuration = 300`.
 
 On serverless hosts the change-tracking snapshots in `.data/` don't persist between runs. Run locally, or point `STRATEGY_DATA_DIR` at persistent storage.
