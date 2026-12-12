@@ -27,7 +27,9 @@ Classification happens in two layers, cheapest first:
 1. **Rules (free, deterministic).** A whole-message URL or domain, a short request naming a domain, greetings, thanks, help requests, keyboard mash, text with no letters, and "plan idea N" with a brief on screen. In the routing eval, 24 of the 42 cases are decided here, with no LLM call.
 2. **One classifier call.** Everything else goes to the first worker model (`getLLM('worker', 0)`, a 20B model on Groq) in JSON mode with `maxTokens: 200`. The model returns `route`, plus `need` and `idea` for follow-ups. The output is validated with zod. The message is fenced in `<message>` tags and treated as data.
 
-If the classifier fails (rate limit, outage, invalid JSON) or there is no LLM key, a **heuristic** decides. With a brief on screen it picks `followup` (web), with no brief a short text is a `company`, and a longer one is a `description`. The router never throws and never blocks a run. A `followup` with no brief on screen becomes a `chat` reply that explains how to start.
+If the classifier fails (rate limit, outage, invalid JSON) or there is no LLM key, a **conservative heuristic** decides. It starts a paid run only on clear signals: a business description ("a ... tool for ...", "we sell ...") or a short name. Instruction-like text (the same filter as ADR 0010) and anything unclear get the zero-credit reply. With a brief on screen, questions are answered from the brief first. The reason a classifier call failed is kept in the route's `reason`.
+
+*Revised after the first live eval:* the classifier answered 7 calls back to back, then hit Groq's rate limit. The original heuristic then sent "tell me a joke" and an injection attempt into a paid description run. The heuristic now fails toward the free reply, and the eval waits between classifier calls. The router never throws and never blocks a run. A `followup` with no brief on screen becomes a `chat` reply that explains how to start.
 
 **Follow-ups run only the step they need** (`lib/followup.ts`):
 
@@ -40,7 +42,7 @@ The decision is streamed first as `{ "type": "route", route, by, reason, need }`
 ## Alternatives considered
 
 - **LLM-only classification.** Simpler, but every "hi" and every URL would pay for a model call and its latency. URLs and greetings are trivially detectable in code.
-- **Rules only.** Free, but they cannot tell a company name ("Notion") from small talk ("tell me a joke"), or a question the brief can answer from one that needs the web. The heuristic baseline (rules plus heuristic, no LLM) scores 81% on the routing set; it misroutes off-topic text into the pipeline.
+- **Rules only.** Free, but they cannot tell a company name ("Notion") from small talk ("tell me a joke"), or a question the brief can answer from one that needs the web. The first heuristic scored 81% on the routing set and misrouted off-topic text into the pipeline. The revised one scores 42/42 on the cases it was tuned on, and 8/10 on 10 held-out cases added afterward (both misses went to a company search; it was then adjusted for those too). Expect it to be weaker on real traffic than these numbers suggest, which is why the classifier stays the primary layer.
 - **Let the pipeline fail on junk.** The pipeline would spend credits before failing, and could "succeed" on an unrelated site.
 - **Use the main model for routing.** It is more accurate on edge cases, but costs more per call and uses up the main model's per-minute token budget, which the gap analyst and planner need.
 
