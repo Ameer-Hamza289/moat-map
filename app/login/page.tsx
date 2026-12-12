@@ -21,6 +21,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <main className="grid min-h-dvh place-items-center bg-[#F5FAFE] px-5">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 text-center shadow-[0_8px_30px_-12px_rgba(11,58,94,0.25)] ring-1 ring-[#0B3A5E]/10">
+        <img src="/logo.png" alt={APP_NAME} className="mx-auto mb-5 h-10 w-auto" />
         <h1 className="text-2xl font-semibold tracking-tight text-[#0A1F33]">Sign in to {APP_NAME}</h1>
         <p className="mt-2 text-sm text-[#0A1F33]/65">Use your Google account to continue.</p>
         {error && (

@@ -28,11 +28,8 @@ export default function Nav({ name }: { name: string }) {
         }`}
       >
         <a href="/" aria-label={name} className="flex items-center gap-2 font-[family-name:var(--font-display)] text-lg font-semibold tracking-tight">
-          <span className="relative grid size-7 place-items-center rounded-lg bg-[#0B3A5E]">
-            <span className="absolute inset-x-1.5 top-[55%] h-px bg-[#BFE3FA]" />
-            <span className="size-2 -translate-y-1 rounded-full bg-[#7CC8F5]" />
-          </span>
-          <span className="hidden sm:inline">{name}</span>
+          <img src="/logo-mark.png" alt="" className="size-8 sm:hidden" />
+          <img src="/logo.png" alt="" className="hidden h-8 w-auto sm:block" />
         </a>
         <nav className="hidden items-center gap-1 text-sm md:flex">
           {LINKS.map(([id, label]) => (
