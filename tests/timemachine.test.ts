@@ -62,6 +62,16 @@ describe('pickSnapshots', () => {
   });
 });
 
+describe('pickSnapshots around a backtest cutoff', () => {
+  it('keeps two versions before the cutoff and spreads the rest after it', () => {
+    const rows = Array.from({ length: 36 }, (_, i) => ({ ts: `${2023 + Math.floor(i / 12)}${String((i % 12) + 1).padStart(2, '0')}01000000`, original: 'x' }));
+    const p = pickSnapshots(rows, 6, '2025-06-12').map((r) => r.ts.slice(0, 6));
+    expect(p.filter((t) => t <= '202506')).toEqual(['202301', '202506']);
+    expect(p.filter((t) => t > '202506')).toHaveLength(4);
+    expect(p.at(-1)).toBe('202512');
+  });
+});
+
 describe('newSections', () => {
   it('lists URL sections that appeared, ignoring blog posts and locales', () => {
     const old = ['https://r.com/', 'https://r.com/pricing', 'https://r.com/blog/a'];
@@ -134,7 +144,7 @@ describe('backtest', () => {
     };
     h.events = diffPages(h.pages);
     const llm = fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises the price again', by: '2026-08', probability: 0.8, evidence: [2] }] }));
-    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', evidence: user.match(/(E\d+) \(2026-06-01\) Pricing page prices changed/)![1], why: 'Price went to $19.' }] }));
+    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', evidence: user.match(/(E\d+) \(2026-06-01\) CHANGE: Pricing page prices changed/)![1], why: 'Price went to $19.' }] }));
     const b = await backtest(llm, judge, [h], { today: '2026-12-12', months: 12, validIds: new Set([1, 2, 3]) });
     expect(b!.cutoff).toBe('2025-12-12');
     expect(llm.seen[0]).toContain('$15');
@@ -148,9 +158,9 @@ describe('backtest', () => {
 describe('judgeOutcome (checked in code)', () => {
   const p: Prediction = { id: 'x', competitor: 'Rival', claim: 'Adds a free plan', by: '2026-07', probability: 0.6, signals: [], evidence: [1], made_at: '', data_cutoff: '2025-12-12', status: 'open' };
   const items = [
-    { id: 'E1', at: '2026-05-01', text: 'Starts mentioning AI on the pricing page' },
+    { id: 'E1', at: '2026-05-01', text: 'Starts mentioning AI on the pricing page', change: true },
     { id: 'E2', at: '2026-06-20', text: 'pricing page: prices $10, $17; free plan no' },
-    { id: 'E3', at: '2026-12-03', text: 'Free plan appears on the pricing page' },
+    { id: 'E3', at: '2026-12-03', text: 'Free plan appears on the pricing page', change: true },
   ];
   it('turns a hit dated after the deadline into a miss, using our date not the judge\'s', () => {
     const r = judgeOutcome(p, { outcome: 'hit', evidence: 'E3' }, items, '2026-12-12');
@@ -166,6 +176,9 @@ describe('judgeOutcome (checked in code)', () => {
     const r = judgeOutcome({ ...p, claim: 'AI on pricing' }, { outcome: 'hit', evidence: 'E1' }, items, '2026-12-12');
     expect(r.status).toBe('hit');
     expect(r.resolution).toBe('2026-05-01: Starts mentioning AI on the pricing page');
+  });
+  it('does not count a version that only shows the state as a hit (it may have existed before)', () => {
+    expect(judgeOutcome(p, { outcome: 'hit', evidence: 'E2' }, items, '2026-12-12').status).toBe('open');
   });
   it('needs a passed deadline and a version from before it for a miss', () => {
     expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E2' }, items, '2026-12-12').status).toBe('miss');

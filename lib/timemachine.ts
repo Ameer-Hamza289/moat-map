@@ -20,7 +20,7 @@ import { parseJsonObject, type LLM } from './llm';
 import { fence, UNTRUSTED_POLICY } from './guard';
 import { validate } from './schemas';
 
-const SNAPS_PER_PAGE = Number(process.env.TIMEMACHINE_SNAPSHOTS ?? 5);
+const SNAPS_PER_PAGE = Number(process.env.TIMEMACHINE_SNAPSHOTS ?? 6);
 const YEARS_BACK = Number(process.env.TIMEMACHINE_YEARS ?? 3);
 // The backtest forecasts from 18 months ago with a 12-month horizon, so every deadline is at least 6 months
 // in the past and can be settled from versions archived since.
@@ -77,14 +77,16 @@ export async function listSnapshots(url: string, fromYear: number): Promise<Row[
 export function pickSnapshots(rows: Row[], n: number, cutoff?: string): Row[] {
   const sorted = [...rows].sort((a, b) => a.ts.localeCompare(b.ts));
   if (sorted.length <= n) return sorted;
-  const keep = new Set<number>([0, sorted.length - 1]);
-  if (cutoff) {
-    const c = cutoff.replace(/-/g, '').padEnd(14, '0');
-    const before = sorted.map((r, i) => (r.ts <= c ? i : -1)).filter((i) => i >= 0);
-    if (before.length) keep.add(before[before.length - 1]);
-  }
-  for (let k = 1; keep.size < n && k < n; k++) keep.add(Math.round((k * (sorted.length - 1)) / (n - 1)));
-  return [...keep].sort((a, b) => a - b).slice(0, n).map((i) => sorted[i]);
+  const spread = (list: Row[], k: number) => (k <= 0 ? [] : list.length <= k ? list : k === 1 ? [list[list.length - 1]]
+    : [...new Set(Array.from({ length: k }, (_, i) => Math.round((i * (list.length - 1)) / (k - 1))))].map((i) => list[i]));
+  if (!cutoff) return spread(sorted, n);
+  // Backtest coverage: two versions before the cutoff (the oldest and the newest, so the forecaster sees a trend
+  // and the state at the cutoff), the rest spread over the period after it, so the judge has versions to check.
+  const c = cutoff.replace(/-/g, '').padEnd(14, '0');
+  const before = sorted.filter((r) => r.ts <= c), after = sorted.filter((r) => r.ts > c);
+  const nBefore = Math.min(before.length, after.length ? 2 : n);
+  const pick = [...(nBefore >= 2 ? [before[0], before[before.length - 1]] : before.slice(-nBefore)), ...spread(after, n - nBefore)];
+  return [...new Map(pick.map((r) => [r.ts, r])).values()].sort((a, b) => a.ts.localeCompare(b.ts));
 }
 
 /** `id_` asks the Wayback Machine for the page as captured, without its toolbar or rewritten links. */
@@ -244,7 +246,9 @@ export async function competitorHistory(
   const pricing = c.pricingUrl ?? `${home}/pricing`;
   const targets: { kind: PageKind; url: string }[] = [{ kind: 'home', url: home }, { kind: 'pricing', url: pricing }];
 
-  const picked = await Promise.all(targets.map(async (t) => ({ ...t, rows: pickSnapshots(await listSnapshots(t.url, fromYear).catch(() => []), SNAPS_PER_PAGE, opts.cutoff) })));
+  // Versions are picked around the backtest cutoff so both sides of it have data.
+  const pickCutoff = opts.cutoff ?? addMonths(now.toISOString().slice(0, 10), -BACKTEST_MONTHS);
+  const picked = await Promise.all(targets.map(async (t) => ({ ...t, rows: pickSnapshots(await listSnapshots(t.url, fromYear).catch(() => []), SNAPS_PER_PAGE, pickCutoff) })));
   const jobs = picked.flatMap((t) => t.rows.map((r) => ({ kind: t.kind, url: t.url, r })));
   const pages: ArchivedPage[] = [];
   await Promise.all(jobs.map(async (j) => {
@@ -381,6 +385,7 @@ ${UNTRUSTED_POLICY}`;
       if (r) why[r as keyof typeof why]++;
       return !r;
     });
+  if (!v.predictions.length) o.errors?.push(`${h.competitor}: the model returned no predictions`);
   const dropped = Object.entries(why).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace('_', '-')}`);
   if (dropped.length && !kept.length) o.errors?.push(`${h.competitor}: all ${v.predictions.length} predictions dropped (${dropped.join(', ')})`);
   return kept
@@ -401,7 +406,7 @@ const ResolveSchema = z.object({
 });
 
 /** One numbered piece of post-cutoff evidence the judge may cite: an archived version or a change between two. */
-export type EvidenceItem = { id: string; at: string; text: string };
+export type EvidenceItem = { id: string; at: string; text: string; change?: boolean };
 
 /** Every archived version and change after the cutoff, oldest first, numbered E1, E2... */
 export function evidenceAfter(h: CompetitorHistory, cutoff: string): EvidenceItem[] {
@@ -409,7 +414,7 @@ export function evidenceAfter(h: CompetitorHistory, cutoff: string): EvidenceIte
     ...h.pages.filter((p) => p.at > cutoff).map((p) => ({ at: p.at, text: p.kind === 'pricing'
       ? `pricing page: prices ${p.prices.join(', ') || 'none shown'}; plans ${p.plans.join(', ') || '?'}; free plan ${p.free ? 'yes' : 'no'}; mentions ${p.terms.join(', ') || 'none of the watched terms'}`
       : `homepage: headline "${p.headline}"; mentions ${p.terms.join(', ') || 'none of the watched terms'}` })),
-    ...h.events.filter((e) => e.at > cutoff).map((e) => ({ at: e.at, text: e.what })),
+    ...h.events.filter((e) => e.at > cutoff).map((e) => ({ at: e.at, text: `CHANGE: ${e.what}`, change: true })),
   ].sort((a, b) => a.at.localeCompare(b.at));
   return items.map((x, i) => ({ id: `E${i + 1}`, ...x }));
 }
@@ -437,7 +442,7 @@ export async function resolve(judge: LLM, preds: Prediction[], after: Competitor
     const system = `You check forecasts about a competitor against what its website showed after the forecast was made (${cutoff}). Today is ${today}.
 The evidence is a numbered list (E1, E2...) of archived versions and changes, each with its date. Use only that list, never outside knowledge.
 For each prediction:
-- "hit": one evidence item shows the predicted change. Put that item's id in "evidence".
+- "hit": one CHANGE item shows the predicted change happening. Put that item's id in "evidence". A version that merely shows the state is not enough: the thing may have existed before the forecast.
 - "miss": the deadline has passed and the latest item on or before the deadline shows it had not happened. Put that item's id in "evidence".
 - "unclear": anything else, including no item from before the deadline.
 Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "evidence": "E<n>", "why": string}]}.
@@ -469,6 +474,8 @@ export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'uncl
   if (r.outcome === 'unclear' || !item) return unclear;
   const cited = `${item.at}: ${item.text.slice(0, 160)}`;
   if (r.outcome === 'hit') {
+    // A hit must be a change after the forecast, not a state that may already have existed before it.
+    if (!item.change) return unclear;
     if (item.at.slice(0, 7) <= p.by) return { ...p, status: 'hit', resolved_at: today, resolution: cited };
     return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened after the ${p.by} deadline. ${cited}` } : unclear;
   }
