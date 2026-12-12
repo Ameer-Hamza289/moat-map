@@ -1,6 +1,6 @@
-import { ArrowRightIcon, CheckIcon, FileTextIcon, LineChartIcon, RadarIcon, SearchIcon, TargetIcon } from 'lucide-react';
+import { ArrowRightIcon, FileTextIcon, LineChartIcon, RadarIcon, SearchIcon, TargetIcon } from 'lucide-react';
 import { APP_NAME } from '@/lib/config';
-import WorkflowHero from './WorkflowHero';
+import Hero from './Hero';
 
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -64,38 +64,7 @@ export default function LandingDraft() {
         <a href="/analyze" className="rounded-lg border border-[#0B3A5E]/20 bg-white px-4 py-2 text-sm font-medium transition hover:border-[#1D9BF0] hover:text-[#0B6DB7]">Open the app</a>
       </header>
 
-      {/* Hero */}
-      <section className="relative overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[760px] bg-gradient-to-b from-[#BFE3FA] via-[#DDF0FC] to-[#F3F9FE]" />
-        <div aria-hidden className="pointer-events-none absolute -top-24 right-[-10%] size-[520px] rounded-full bg-[#7CC8F5]/40 blur-3xl" />
-        <div className="relative mx-auto max-w-6xl px-5 pt-10 pb-16 lg:pt-16">
-          <div className="max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-700">
-            <p className={`${mono} mb-4 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`}>
-              <span className="size-1.5 rounded-full bg-[#1D9BF0]" /> Competitor research, with receipts
-            </p>
-            <h1 className={`${display} text-5xl leading-[1.02] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
-              Find where your rivals’ customers are <span className="text-[#1D9BF0]">unhappy</span>. Build that.
-            </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#0A1F33]/70">
-              Paste your website. The agent finds your competitors, reads what their customers complain about, and hands back a cited plan for what to build next.
-            </p>
-            <div className="mt-8"><StartForm id="hero-url" /></div>
-            <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#0A1F33]/60">
-              {['2–4 minutes per run', 'Every claim links to its source', 'No signup'].map((t) => (
-                <li key={t} className="flex items-center gap-1.5"><CheckIcon className="size-4 text-[#1D9BF0]" />{t}</li>
-              ))}
-            </ul>
-          </div>
-
-          {/* One run, start to finish */}
-          <div className="mt-16 sm:mt-20">
-            <WorkflowHero />
-            <p className={`${mono} mt-8 text-center text-[11px] text-[#0A1F33]/45`}>
-              One run, start to finish · illustrative loop with sample data
-            </p>
-          </div>
-        </div>
-      </section>
+      <Hero />
 
       {/* How it works: a real sequence */}
       <section id="how" className="mx-auto max-w-6xl scroll-mt-8 px-5 py-20">

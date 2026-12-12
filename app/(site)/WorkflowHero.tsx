@@ -12,6 +12,8 @@ import { CheckIcon, FileTextIcon, RadarIcon, SearchIcon, TargetIcon, type Lucide
 const L = 12; // loop length, seconds
 const HOLD = 11.3; // everything stays "done" until here
 const RESET = 11.8; // and is back to idle by here
+const START = 1.3; // the loop begins once the stage has settled in (opening sequence ends ~1.2 s)
+const FAST = 10; // fast pass: the whole run in ~1.1 s
 const pc = (t: number) => `${((t / L) * 100).toFixed(3)}%`;
 
 type Box = { x: number; y: number; w: number; h: number };
@@ -49,6 +51,13 @@ const NODES: { id: Id; title: string; sub: string; icon: LucideIcon; on: number;
   { id: 'n3', title: 'Mine complaints', sub: 'Forums and reviews', icon: SearchIcon, on: 5.6, off: 7.4 },
   { id: 'n4', title: 'Rank and plan', sub: 'Impact vs effort', icon: TargetIcon, on: 8.1, off: 9.3 },
 ];
+const TIPS: Record<Id | 'brief', string> = {
+  n1: 'Olostep Maps lists your pages, then Scrapes reads your home, pricing and product pages.',
+  n2: 'Olostep Answers names your closest competitors, with the sources it used.',
+  n3: 'Olostep Searches pull forum and review threads about you and them, page text included.',
+  n4: 'Your model scores ideas by impact × confidence ÷ effort and plans the top three.',
+  brief: 'Every idea cites the pages Olostep read. Anything uncited is dropped.',
+};
 const RIVALS = ['Rival A', 'Rival B', 'Rival C'];
 const BRIEF_ROWS = [['Flat team pricing', 3], ['Same-day support', 5], ['Calendar sync', 8]] as const;
 const BRIEF_ON = 10.0;
@@ -89,8 +98,12 @@ const STATIC_CSS = `
 .wf-pk{position:absolute;left:0;top:0;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9999px;opacity:0;offset-rotate:0deg}
 .wf-blue{background:#1D9BF0;box-shadow:0 0 0 3px rgba(29,155,240,.22),0 0 12px 2px rgba(29,155,240,.6)}
 .wf-amber{background:#F2A33A;box-shadow:0 0 0 3px rgba(242,163,58,.22),0 0 12px 2px rgba(242,163,58,.6)}
+@keyframes wf-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes wf-fade{from{opacity:0}to{opacity:1}}
+@keyframes wf-tip{from{opacity:0;transform:translate(-50%,calc(-100% + 4px))}to{opacity:1;transform:translate(-50%,-100%)}}
+.wf-node:focus-visible{outline:2px solid #1D9BF0;outline-offset:3px}
 @keyframes wf-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.5)}}
-.wf-paused *{animation-play-state:paused!important}
+.wf-paused *:not([role=tooltip]){animation-play-state:paused!important}
 @media (prefers-reduced-motion: reduce){
   .wf *{animation:none!important}
   .wf-node{border-color:rgba(29,155,240,.45)}
@@ -109,22 +122,50 @@ const GRID_BG = {
 function Status({ id }: { id: Id }) {
   return (
     <span className="relative size-4 shrink-0">
-      <span className="wf-dot absolute inset-0 m-auto size-2 rounded-full bg-[#1D9BF0]" style={{ animation: `wf-dot-${id} ${L}s ease-in-out infinite, wf-pulse .9s ease-in-out infinite` }} />
-      <CheckIcon strokeWidth={2.5} className="wf-check absolute inset-0 size-4 text-[#1D9BF0]" style={{ animation: `wf-ck-${id} ${L}s ease-in-out infinite` }} />
+      <span className="wf-dot absolute inset-0 m-auto size-2 rounded-full bg-[#1D9BF0]" style={{ animation: `wf-dot-${id} ${L}s ease-in-out ${START}s infinite, wf-pulse .9s ease-in-out infinite` }} />
+      <CheckIcon strokeWidth={2.5} className="wf-check absolute inset-0 size-4 text-[#1D9BF0]" style={{ animation: `wf-ck-${id} ${L}s ease-in-out ${START}s infinite` }} />
     </span>
   );
 }
 
-export default function WorkflowHero() {
+type Props = {
+  /** Domain the visitor typed; shown in step 1 so the demo is about their company. */
+  domain?: string;
+  /** When true, race through one run (~1.1 s) and then call onFastDone. */
+  fast?: boolean;
+  onFastDone?: () => void;
+};
+
+export default function WorkflowHero({ domain, fast = false, onFastDone }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
-  const [playing, setPlaying] = useState(true);
+  const [inView, setInView] = useState(true);
+  const [tip, setTip] = useState<Id | 'brief' | null>(null);
+  const doneRef = useRef(onFastDone);
+  doneRef.current = onFastDone;
+
+  // Fast pass: jump every loop animation to the start of the run and play it 10x, then hand over.
+  useEffect(() => {
+    if (!fast) return;
+    const el = root.current;
+    if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) { doneRef.current?.(); return; }
+    setTip(null);
+    for (const a of el.getAnimations({ subtree: true })) {
+      const name = (a as CSSAnimation).animationName ?? '';
+      if (!name.startsWith('wf-') || ['wf-enter', 'wf-fade', 'wf-pulse', 'wf-tip'].includes(name)) continue;
+      a.currentTime = START * 1000;
+      a.playbackRate = FAST;
+      a.play();
+    }
+    const t = setTimeout(() => doneRef.current?.(), (HOLD / FAST) * 1000 + 150);
+    return () => clearTimeout(t);
+  }, [fast]);
 
   useEffect(() => {
     const el = root.current;
     if (!el) return;
     const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
-    const io = new IntersectionObserver(([e]) => setPlaying(e.isIntersecting), { threshold: 0.1 });
+    const io = new IntersectionObserver(([e]) => setInView(e.isIntersecting), { threshold: 0.1 });
     ro.observe(el); io.observe(el);
     return () => { ro.disconnect(); io.disconnect(); };
   }, []);
@@ -132,7 +173,17 @@ export default function WorkflowHero() {
   const lay = w && w < 860 ? VERTICAL : HORIZONTAL;
   const v = lay.vertical;
   const scale = w ? Math.min(1, w / lay.W) : 1;
-  const anim = (name: string, timing = 'ease-in-out') => `${name} ${L}s ${timing} infinite`;
+  const anim = (name: string, timing = 'ease-in-out') => `${name} ${L}s ${timing} ${START}s infinite`;
+  const enter = (i: number) => `wf-enter .5s cubic-bezier(.22,1,.36,1) ${(0.9 + i * 0.07).toFixed(2)}s both`;
+  const paused = !fast && (!inView || tip !== null);
+  const sub1 = domain ? `Reading ${domain}` : NODES[0].sub;
+  const hoverProps = (id: Id | 'brief') => ({
+    tabIndex: 0,
+    'aria-describedby': tip === id ? `wf-tip-${id}` : undefined,
+    onMouseEnter: () => setTip(id), onMouseLeave: () => setTip(null),
+    onFocus: () => setTip(id), onBlur: () => setTip(null),
+  });
+  const tipBox = tip === null ? null : tip === 'brief' ? lay.brief : lay.n[tip];
 
   const edges: { id: string; d: string; a: Box; b: Box; s: number; e: number; c: 'blue' | 'amber' }[] = [
     { id: 'e1', a: lay.n.n1, b: lay.n.n2, s: 1.6, e: 2.3, c: 'blue' as const },
@@ -162,21 +213,21 @@ export default function WorkflowHero() {
   return (
     <div
       ref={root}
-      role="img"
-      aria-label="Animated diagram of one run: read your site, find rivals, mine their customers' complaints, rank ideas and plan, then a cited brief."
-      className={`wf relative w-full ${playing ? '' : 'wf-paused'}`}
+      role="group"
+      aria-label="Animated diagram of one run: read your site, find rivals, mine their customers' complaints, rank ideas and plan, then a cited brief. Focus a step to see what it does."
+      className={`wf relative w-full ${paused ? 'wf-paused' : ''}`}
       style={{ height: w ? Math.round(lay.H * scale) : 320 }}
     >
       {/* Canvas dot grid in place of a card: fades out toward the edges */}
-      <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-10" style={GRID_BG} />
+      <div aria-hidden className="pointer-events-none absolute -inset-x-6 -inset-y-10" style={{ ...GRID_BG, animation: 'wf-fade .8s ease-out .85s both' }} />
 
       {w > 0 && (
-        <div aria-hidden className="relative mx-auto" style={{ width: Math.round(lay.W * scale), height: Math.round(lay.H * scale) }}>
+        <div className="relative mx-auto" style={{ width: Math.round(lay.W * scale), height: Math.round(lay.H * scale) }}>
           <div className="absolute top-0 left-0" style={{ width: lay.W, height: lay.H, transform: scale === 1 ? undefined : `scale(${scale})`, transformOrigin: 'top left' }}>
             <style>{css}</style>
 
             {/* Edges: a pale rail, and a coloured trace that draws in behind each packet */}
-            <svg width={lay.W} height={lay.H} className="absolute inset-0 overflow-visible">
+            <svg aria-hidden width={lay.W} height={lay.H} className="absolute inset-0 overflow-visible" style={{ animation: 'wf-fade .6s ease-out .85s both' }}>
               {edges.map((e) => <path key={e.id} d={e.d} fill="none" stroke="#C9E6F8" strokeWidth={2} />)}
               {edges.map((e) => (
                 <path key={`t${e.id}`} d={e.d} pathLength={1} fill="none" className="wf-trace" stroke={e.c === 'amber' ? '#F2A33A' : '#1D9BF0'} strokeWidth={2} style={{ animation: anim(`wf-tr-${e.id}`, 'linear') }} />
@@ -185,21 +236,21 @@ export default function WorkflowHero() {
 
             {/* Placeholders for the rivals and the brief, so no edge ever ends in empty space */}
             {lay.chips.map((b, i) => (
-              <div key={`ph${i}`} className="absolute rounded-xl border border-dashed border-[#A9D8F6] bg-white/40" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />
+              <div aria-hidden key={`ph${i}`} className="absolute rounded-xl border border-dashed border-[#A9D8F6] bg-white/40" style={{ left: b.x, top: b.y, width: b.w, height: b.h, animation: 'wf-fade .6s ease-out 1.1s both' }} />
             ))}
-            <div className="absolute rounded-[14px] border border-dashed border-[#A9D8F6] bg-white/40" style={{ left: lay.brief.x, top: lay.brief.y, width: lay.brief.w, height: lay.brief.h }} />
+            <div aria-hidden className="absolute rounded-[14px] border border-dashed border-[#A9D8F6] bg-white/40" style={{ left: lay.brief.x, top: lay.brief.y, width: lay.brief.w, height: lay.brief.h, animation: 'wf-fade .6s ease-out 1.2s both' }} />
 
             {/* Steps */}
             {NODES.map((n, i) => {
               const b = lay.n[n.id];
               return (
-                <div key={n.id} className="wf-node overflow-hidden" style={{ left: b.x, top: b.y, width: b.w, height: b.h, animation: anim(`wf-${n.id}`) }}>
+                <div key={n.id} {...hoverProps(n.id)} aria-label={`${n.title}: ${n.id === 'n1' ? sub1 : n.sub}`} className="wf-node cursor-default overflow-hidden" style={{ left: b.x, top: b.y, width: b.w, height: b.h, animation: `${anim(`wf-${n.id}`)}, ${enter(i)}` }}>
                   {v ? (
                     <div className="flex h-full items-center gap-3 px-3.5">
                       <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-[#EAF6FE] text-[#0B6DB7]"><n.icon className="size-[18px]" /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block font-[family-name:var(--font-display)] text-[15px] leading-5 font-semibold text-[#0A1F33]">{n.title}</span>
-                        <span className="block text-xs leading-4 text-[#0A1F33]/55">{n.sub}</span>
+                        <span className="block truncate text-xs leading-4 text-[#0A1F33]/55">{n.id === 'n1' ? sub1 : n.sub}</span>
                       </span>
                       <Status id={n.id} />
                     </div>
@@ -213,7 +264,7 @@ export default function WorkflowHero() {
                         </span>
                       </div>
                       <span className="mt-2.5 font-[family-name:var(--font-display)] text-sm leading-[18px] font-semibold whitespace-nowrap text-[#0A1F33]">{n.title}</span>
-                      <span className="mt-0.5 text-xs leading-4 whitespace-nowrap text-[#0A1F33]/55">{n.sub}</span>
+                      <span className="mt-0.5 truncate text-xs leading-4 whitespace-nowrap text-[#0A1F33]/55">{n.id === 'n1' ? sub1 : n.sub}</span>
                     </div>
                   )}
                   {/* Progress while the step is running */}
@@ -231,7 +282,7 @@ export default function WorkflowHero() {
             ))}
 
             {/* Cited brief */}
-            <div className="wf-pop absolute rounded-[14px] border border-[#0B3A5E]/12 bg-white px-3.5 py-3 shadow-[0_1px_2px_rgba(11,58,94,.05),0_18px_40px_-18px_rgba(11,58,94,.4)]" style={{ left: lay.brief.x, top: lay.brief.y, width: lay.brief.w, height: lay.brief.h, animation: anim('wf-brief') }}>
+            <div {...hoverProps('brief')} aria-label="Cited brief" className="wf-pop absolute cursor-default rounded-[14px] border border-[#0B3A5E]/12 bg-white px-3.5 py-3 outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0] shadow-[0_1px_2px_rgba(11,58,94,.05),0_18px_40px_-18px_rgba(11,58,94,.4)]" style={{ left: lay.brief.x, top: lay.brief.y, width: lay.brief.w, height: lay.brief.h, animation: anim('wf-brief') }}>
               <div className="flex items-center justify-between">
                 <span className="font-[family-name:var(--font-mono)] text-[10px] leading-none tracking-wider text-[#0A1F33]/50 uppercase">Cited brief</span>
                 <FileTextIcon className="size-3.5 text-[#1D9BF0]" />
@@ -248,13 +299,25 @@ export default function WorkflowHero() {
             </div>
 
             {/* Connection points, drawn above boxes so they sit on the border */}
-            <svg width={lay.W} height={lay.H} className="pointer-events-none absolute inset-0 overflow-visible">
+            <svg aria-hidden width={lay.W} height={lay.H} className="pointer-events-none absolute inset-0 overflow-visible" style={{ animation: 'wf-fade .6s ease-out .85s both' }}>
               {ports.map(([x, y]) => <circle key={`${x},${y}`} cx={x} cy={y} r={3.5} fill="#fff" stroke="#9CD3F5" strokeWidth={1.5} />)}
             </svg>
 
+            {/* What this step really does (hover or focus pauses the loop) */}
+            {tip && tipBox && (
+              <div
+                id={`wf-tip-${tip}`}
+                role="tooltip"
+                className="pointer-events-none absolute z-20 w-[232px] rounded-lg bg-[#0A1F33] px-3 py-2 text-xs leading-[18px] text-white shadow-[0_12px_30px_-10px_rgba(10,31,51,.6)]"
+                style={{ left: Math.min(Math.max(tipBox.x + tipBox.w / 2, 120), lay.W - 120), top: tipBox.y - 10, transform: 'translate(-50%,-100%)', animation: 'wf-tip .15s ease-out both' }}
+              >
+                {TIPS[tip]}
+              </div>
+            )}
+
             {/* Packets */}
             {edges.map((e) => (
-              <span key={e.id} className={`wf-pk ${e.c === 'amber' ? 'wf-amber' : 'wf-blue'}`} style={{ offsetPath: `path("${e.d}")`, animation: anim(`wf-pk-${e.id}`, 'linear') }} />
+              <span aria-hidden key={e.id} className={`wf-pk ${e.c === 'amber' ? 'wf-amber' : 'wf-blue'}`} style={{ offsetPath: `path("${e.d}")`, animation: anim(`wf-pk-${e.id}`, 'linear') }} />
             ))}
           </div>
         </div>
