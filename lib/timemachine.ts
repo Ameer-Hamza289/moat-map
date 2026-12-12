@@ -98,17 +98,40 @@ const WATCHED: [string, RegExp][] = [
 ];
 
 /** Read the facts we track from a page's markdown, in code. */
-export function readPage(md: string): Pick<ArchivedPage, 'headline' | 'prices' | 'plans' | 'free' | 'terms'> {
-  const text = md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-  const heads = [...text.matchAll(/^#{1,3}\s+(.+?)\s*#*$/gm)].map((m) => m[1].replace(/[*_`]/g, '').trim()).filter(Boolean);
-  const headline = (heads.find((h) => h.split(/\s+/).length >= 3) ?? heads[0] ?? '').slice(0, 140);
-  const prices = [...new Set((text.match(/[$€£]\s?\d+(?:[.,]\d+)?/g) ?? []).map((x) => x.replace(/\s/g, '')))]
-    .sort((a, b) => parseFloat(a.slice(1).replace(',', '.')) - parseFloat(b.slice(1).replace(',', '.'))).slice(0, 12);
+export function readPage(md: string, html = ''): Pick<ArchivedPage, 'headline' | 'prices' | 'plans' | 'free' | 'terms'> {
+  const text = decode(md.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'));
+  const headline = pickHeadline(text, html);
+  const prices = [...new Set((text.match(/[$€£]\s?\d+(?:,\d{3})*(?:\.\d+)?(?:\s?[kKmM]\b)?/g) ?? []).map((x) => x.replace(/\s/g, '').replace(/[km]$/, (c) => c.toUpperCase())))]
+    .sort((a, b) => amount(a) - amount(b)).slice(0, 12);
   const plans = planNames(text);
   // A free plan, not a free trial ("7-day free trial" does not count).
   const free = /\bfree (?:plan|tier|forever)\b|\bfree\s*\n|^#{1,4}\s*free\s*$|[$€£]0(?![.,]?\d)(?!\s*(?:for|during) (?:the )?(?:first|trial))/im.test(text);
   const terms = WATCHED.filter(([, re]) => re.test(text)).map(([t]) => t);
   return { headline, prices, plans, free, terms };
+}
+
+const decode = (s: string) => s.replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#39;|&rsquo;|&apos;/g, "'").replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+const strip = (s: string) => decode(s.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+
+/** "$5K" -> 5000, "$15,000" -> 15000, "$12.50" -> 12.5. */
+export function amount(p: string): number {
+  const m = p.match(/(\d+(?:,\d{3})*(?:\.\d+)?)([KM])?/i);
+  if (!m) return 0;
+  return parseFloat(m[1].replace(/,/g, '')) * (m[2]?.toUpperCase() === 'K' ? 1e3 : m[2]?.toUpperCase() === 'M' ? 1e6 : 1);
+}
+
+/**
+ * The page's headline: the HTML <h1> when there is one, else the markdown H1, else the first H2 of at least
+ * 3 words, else the <title>. Long body-like lines (over 16 words) never count.
+ */
+export function pickHeadline(text: string, html = ''): string {
+  const ok = (h: string) => !!h && words(h) >= 2 && words(h) <= 16 && h.length <= 140;
+  const h1s = [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map((m) => strip(m[1]));
+  const md1 = [...text.matchAll(/^#\s+(.+?)\s*#*$/gm)].map((m) => m[1].replace(/[*_`]/g, '').trim());
+  const md2 = [...text.matchAll(/^##\s+(.+?)\s*#*$/gm)].map((m) => m[1].replace(/[*_`]/g, '').trim()).filter((h) => words(h) >= 3);
+  const title = strip(html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').split(/\s[|\u2013\u2014-]\s/)[0];
+  return decode([...h1s, ...md1, ...md2, title].find(ok) ?? '');
 }
 
 const NOT_PLAN = /^(pricing|plans?|features?|faqs?|compare|contact( us| sales)?|questions|frequently asked|get started|sign ?up|log ?in|monthly|yearly|annually|most popular|popular|recommended|easy|everything in)/i;
@@ -203,14 +226,15 @@ async function readSitemap(row: Row): Promise<string[]> {
  */
 export async function competitorHistory(
   c: { name: string; website: string; pricingUrl?: string },
-  opts: { now?: Date; cutoff?: string; canSpend?: (n: number) => boolean; read?: (url: string) => Promise<string> } = {},
+  opts: { now?: Date; cutoff?: string; canSpend?: (n: number) => boolean; read?: (url: string) => Promise<string | { markdown: string; html: string }> } = {},
 ): Promise<CompetitorHistory> {
   const now = opts.now ?? new Date();
   const fromYear = now.getUTCFullYear() - YEARS_BACK;
   const read = opts.read ?? (async (u: string) => {
     if (MOCK) return mockPage(u);
-    const r = await olo<any>('/scrapes', { url_to_scrape: u, formats: ['markdown'], wait_before_scraping: 0 });
-    return String(r?.result?.markdown_content ?? '');
+    // One scrape, two formats (still 1 credit): markdown for prices and plans, HTML for the real <h1>.
+    const r = await olo<any>('/scrapes', { url_to_scrape: u, formats: ['markdown', 'html'], wait_before_scraping: 0 });
+    return { markdown: String(r?.result?.markdown_content ?? ''), html: String(r?.result?.html_content ?? '') };
   });
   const home = c.website.replace(/\/$/, '');
   const pricing = c.pricingUrl ?? `${home}/pricing`;
@@ -222,9 +246,10 @@ export async function competitorHistory(
   await Promise.all(jobs.map(async (j) => {
     if (opts.canSpend && !opts.canSpend(1)) return;
     const au = archiveUrl(j.r.ts, j.r.original);
-    const md = await read(au).catch(() => '');
+    const got = await read(au).catch(() => '');
+    const md = typeof got === 'string' ? got : got.markdown, html = typeof got === 'string' ? '' : got.html;
     if (!md || md.length < 200 || /Wayback Machine has not archived|This URL has been excluded/i.test(md)) return;
-    pages.push({ competitor: c.name, kind: j.kind, url: j.url, at: tsDate(j.r.ts), archiveUrl: au, ...readPage(md) });
+    pages.push({ competitor: c.name, kind: j.kind, url: j.url, at: tsDate(j.r.ts), archiveUrl: au, ...readPage(md, html) });
   }));
   pages.sort((a, b) => a.at.localeCompare(b.at) || a.kind.localeCompare(b.kind));
 
@@ -287,7 +312,13 @@ function historyBlock(h: CompetitorHistory, budget: number): string {
  */
 export async function forecast(llm: LLM, histories: CompetitorHistory[], o: { asOf: string; horizonMonths: number; validIds: Set<number>; perCompetitor?: number }): Promise<Prediction[]> {
   const usable = histories.filter((h) => h.pages.length >= 2 || h.events.length);
-  if (!usable.length) return [];
+  // One call per competitor: each gets the whole context budget and its own predictions, so no company is crowded out.
+  const each = await Promise.all(usable.map((h, i) => new Promise((r) => setTimeout(r, i * 3000)).then(() => forecastOne(llm, h, o).catch(() => [] as Prediction[]))));
+  return each.flat();
+}
+
+async function forecastOne(llm: LLM, h: CompetitorHistory, o: { asOf: string; horizonMonths: number; validIds: Set<number>; perCompetitor?: number }): Promise<Prediction[]> {
+  const usable = [h];
   const per = o.perCompetitor ?? 3;
   const until = addMonths(o.asOf, o.horizonMonths);
   const budget = Math.floor((llm.contextChars * 0.75) / usable.length);
@@ -338,7 +369,10 @@ export async function resolve(judge: LLM, preds: Prediction[], after: Competitor
     const h = after.find((x) => x.competitor === comp);
     const cutoff = list[0].data_cutoff;
     const later = h ? { ...h, pages: h.pages.filter((p) => p.at > cutoff), events: h.events.filter((e) => e.at > cutoff) } : null;
-    if (!later || (!later.pages.length && !later.events.length)) continue;
+    if (!later || (!later.pages.length && !later.events.length)) {
+      for (const p of list) out.set(p.id, { ...p, resolution: `No archived version of ${comp}'s pages after ${cutoff}.` });
+      continue;
+    }
     const ev = historyBlock(later, Math.floor(judge.contextChars * 0.6));
     const system = `You check forecasts about a competitor against what its website showed after the forecast was made (${cutoff}). Today is ${today}.
 For each prediction answer "hit" if the evidence shows it happened, "miss" if the deadline has passed and the evidence shows it did not happen by then, otherwise "unclear".
@@ -365,11 +399,11 @@ ${UNTRUSTED_POLICY}`;
 export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'unclear'; why: string; happened_on?: string; evidence_line?: string }, evidence: string, today: string): Prediction {
   const due = p.by < today.slice(0, 7);
   if (r.outcome === 'miss') return due ? { ...p, status: 'miss', resolved_at: today, resolution: r.why } : p;
-  if (r.outcome !== 'hit') return p;
+  if (r.outcome !== 'hit') return { ...p, resolution: r.why || 'The archived versions after the forecast do not show it either way.' };
   const quote = (r.evidence_line ?? '').replace(/^[-\s]+/, '').trim();
   const line = quote.length >= 12 ? evidence.split('\n').find((l) => l.includes(quote.slice(0, 80))) : undefined;
   const when = line?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.happened_on?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-  if (!line || !when) return p; // the judge could not point at the evidence: not a hit
+  if (!line || !when) return { ...p, resolution: `Not confirmed: the judge could not point at a dated evidence line. ${r.why}`.trim() }; // not a hit
   if (when.slice(0, 7) > p.by) return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened on ${when}, after the ${p.by} deadline. ${r.why}` } : p;
   return { ...p, status: 'hit', resolved_at: today, resolution: r.why };
 }

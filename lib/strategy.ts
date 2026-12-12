@@ -386,7 +386,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         const ledger = chain(resolvedOld, live);
         if (track) await saveLedger(host, ledger).catch(() => {});
         timemachine = await save('forecast', { histories, forecast: live, backtest: bt, ledger: ledgerStats(ledger, resolvedOld.filter((p) => p.status !== 'open').length - before) });
-        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: `${live.length} predictions${bt ? ` · backtest from ${bt.cutoff.slice(0, 7)}: ${bt.hits} hit, ${bt.misses} missed, ${bt.unresolved} unclear` : ''}`, credits: 0, ok: true };
+        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: `${live.length} predictions${bt ? ` · backtest from ${bt.cutoff.slice(0, 7)}: ${bt.hits} ${bt.hits === 1 ? 'hit' : 'hits'}, ${bt.misses} missed, ${bt.unresolved} unclear` : ''}`, credits: 0, ok: true };
       } else {
         timemachine = { histories, forecast: [], backtest: null, ledger: ledgerStats([]), note: 'Forecasts need an LLM key.' };
         yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: 'Skipped: forecasts need an LLM key', credits: 0, ok: false };
@@ -929,9 +929,9 @@ export function renderTimeMachine(tm: TimeMachine, cite: (ids: (number | undefin
   const b = tm.backtest;
   if (b) {
     L.push(`### Backtest: forecasting from ${b.cutoff}`);
-    L.push(`The forecaster saw only pages archived on or before ${b.cutoff}, then a judge model checked each call against what the sites showed by ${b.horizon}. **${b.hits} hit, ${b.misses} missed, ${b.unresolved} unclear.**${b.brier != null ? ` Brier score ${b.brier} (lower is better; always guessing 50% scores ${b.baselineBrier}).` : ''}`);
+    L.push(`The forecaster saw only pages archived on or before ${b.cutoff}, then a judge model checked each call against what the sites showed by ${b.horizon}. **${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear.**${b.brier != null ? ` Brier score ${b.brier} (lower is better; always guessing 50% scores ${b.baselineBrier}).` : ''}`);
     if (b.predictions.length) L.push(`| Competitor | Prediction (made as of ${b.cutoff}) | By | Chance | Outcome |\n|---|---|---|---|---|\n${b.predictions
-      .map((p) => `| ${cell(p.competitor)} | ${cell(p.claim)} ${cite(p.evidence)} | ${p.by} | ${Math.round(p.probability * 100)}% | ${p.status === 'open' ? 'unclear' : `**${p.status}**: ${cell(p.resolution ?? '')}`} |`).join('\n')}`);
+      .map((p) => `| ${cell(p.competitor)} | ${cell(p.claim)} ${cite(p.evidence)} | ${p.by} | ${Math.round(p.probability * 100)}% | ${p.status === 'open' ? 'unclear' : `**${p.status}**`}: ${cell(p.resolution ?? '')} |`).join('\n')}`);
   }
   const l = tm.ledger;
   if (l.total) L.push(`_Prediction ledger: ${l.total} predictions on record (${l.open} open, ${l.hits} hit, ${l.misses} missed${l.brier != null ? `, Brier ${l.brier}` : ''})${l.resolvedNow ? `; ${l.resolvedNow} resolved on this run` : ''}. Entries are hash-chained, so past calls can't be edited._`);

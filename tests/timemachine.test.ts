@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addMonths, archiveUrl, asOf, backtest, brier, chain, diffPages, forecast, newSections, pickSnapshots,
-  readPage, verifyChain, judgeOutcome, planNames, type ArchivedPage, type CompetitorHistory, type Prediction,
+  readPage, verifyChain, judgeOutcome, planNames, amount, pickHeadline, type ArchivedPage, type CompetitorHistory, type Prediction,
 } from '../lib/timemachine';
 import type { LLM } from '../lib/llm';
 
@@ -139,6 +139,20 @@ describe('judgeOutcome (checked in code)', () => {
   it('accepts an on-time hit and ignores a miss before the deadline', () => {
     expect(judgeOutcome({ ...p, claim: 'AI on pricing' }, { outcome: 'hit', why: 'x', evidence_line: 'Starts mentioning AI on the pricing page' }, ev, '2026-12-12').status).toBe('hit');
     expect(judgeOutcome({ ...p, by: '2027-03' }, { outcome: 'miss', why: 'x' }, ev, '2026-12-12').status).toBe('open');
+  });
+});
+
+describe('prices and headlines', () => {
+  it('keeps thousands and k suffixes whole', () => {
+    expect(readPage('## Pro\n$15 per seat\n## Enterprise\nfrom $5k or $15,000 a year').prices).toEqual(['$15', '$5K', '$15,000']);
+    expect(amount('$5K')).toBe(5000);
+  });
+  it('prefers the HTML h1, decodes entities and skips body-length lines', () => {
+    const html = '<title>Acuity | Scheduling</title><h1>Scheduling software to power <em>exceptional</em> client experiences</h1>';
+    expect(pickHeadline('## Education and Tutoring', html)).toBe('Scheduling software to power exceptional client experiences');
+    expect(pickHeadline('## Reminders &amp; workflows that work', '')).toBe('Reminders & workflows that work');
+    expect(pickHeadline('', '<title>The fresh way to find a time to meet | SavvyCal</title>')).toBe('The fresh way to find a time to meet');
+    expect(pickHeadline('# Force the scheduler to toggle between many options when they book a slot on a busy day with others', '')).toBe('');
   });
 });
 

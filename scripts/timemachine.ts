@@ -51,8 +51,8 @@ async function main() {
     out.backtest = await run.step('forecast', () => backtest(llm, judge, hs, { today, validIds: valid }));
     const b = out.backtest;
     console.log(`\n== Backtest from ${b?.cutoff ?? '-'} (judge ${judge.model})`);
-    if (b) for (const p of b.predictions) console.log(`  ${p.status.toUpperCase().padEnd(5)} ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.resolution ?? ''}`);
-    if (b) console.log(`  ${b.hits} hit, ${b.misses} missed, ${b.unresolved} unclear · Brier ${b.brier} (coin flip 0.25)`);
+    if (b) for (const p of b.predictions) console.log(`  ${(p.status === 'open' ? 'UNCLEAR' : p.status.toUpperCase()).padEnd(7)} ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.resolution ?? ''}`);
+    if (b) console.log(`  ${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear · Brier ${b.brier} (coin flip 0.25)`);
   }
   const cost = run.report();
   console.log(`\n${cost.credits} credits · ${cost.olostepCalls} Olostep calls · ${cost.llmCalls} LLM calls · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
