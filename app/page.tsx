@@ -1,19 +1,21 @@
-import { APP_NAME, APP_TAGLINE, EXAMPLE_GOALS, agentMode } from '@/lib/config';
-import AgentRunner from './AgentRunner';
+import { APP_NAME, APP_TAGLINE, EXAMPLE_COMPANIES } from '@/lib/config';
+import { getLLM, providerLabel } from '@/lib/llm';
+import ResearchApp from './ResearchApp';
 
-export const dynamic = 'force-dynamic'; // read AGENT_MODE / keys at request time
+export const dynamic = 'force-dynamic'; // read LLM_PROVIDER / keys at request time
 
 export default function Page() {
-  const mode = agentMode();
+  const llm = getLLM();
+  const writer = llm ? `${providerLabel(llm.provider)} (${llm.model})` : 'Olostep Answers (no LLM key)';
   return (
     <main>
       <header>
         <h1>{APP_NAME}</h1>
         <p className="muted">{APP_TAGLINE}</p>
       </header>
-      <AgentRunner examples={EXAMPLE_GOALS} />
+      <ResearchApp examples={EXAMPLE_COMPANIES} writer={writer} />
       <footer className="muted">
-        {mode === 'claude' ? 'Powered by Claude + Olostep' : 'Powered by Olostep (search → extract → Answers)'}
+        Web data by Olostep (search, maps, scrapes{llm ? '' : ', Answers'}) · writing by {llm ? providerLabel(llm.provider) : 'Olostep Answers'}
       </footer>
     </main>
   );

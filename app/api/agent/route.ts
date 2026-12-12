@@ -1,7 +1,8 @@
-// POST { goal } -> newline-delimited JSON stream of AgentEvents.
+// POST { goal } -> newline-delimited JSON stream of AgentEvents (general web-research agent).
 import { runAgent, type AgentEvent } from '@/lib/agent';
 import { runPipeline } from '@/lib/pipeline';
-import { agentMode } from '@/lib/config';
+import { providerName } from '@/lib/llm';
+import { ndjson } from '@/lib/stream';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // seconds (Vercel: needs a plan that allows it; Hobby caps lower)
@@ -11,23 +12,5 @@ export async function POST(req: Request) {
   if (!goal || typeof goal !== 'string' || goal.length > 4000) {
     return Response.json({ error: 'Body must be {"goal": string} (max 4000 chars)' }, { status: 400 });
   }
-
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      const send = (e: AgentEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + '\n'));
-      try {
-        const run = agentMode() === 'claude' ? runAgent(goal) : runPipeline(goal);
-        for await (const event of run) send(event);
-      } catch (e: any) {
-        send({ type: 'error', message: e?.message ?? String(e) });
-      } finally {
-        controller.close();
-      }
-    },
-  });
-
-  return new Response(stream, {
-    headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' },
-  });
+  return ndjson<AgentEvent>(() => (providerName() ? runAgent(goal) : runPipeline(goal)), (message) => ({ type: 'error', message }));
 }

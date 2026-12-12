@@ -2,8 +2,11 @@
 //  EDIT THIS FILE FIRST at kickoff: it is the problem-specific part.
 // ============================================================
 
-export const APP_NAME = 'Olostep Research Agent';
-export const APP_TAGLINE = 'An AI agent that searches, reads and extracts from the live web, with citations.';
+export const APP_NAME = 'Company Research Agent';
+export const APP_TAGLINE = 'Type a company name or URL. Olostep reads its site and the news, you get a cited prospect report and a personalized outreach email.';
+
+// One-click demo companies (name or URL).
+export const EXAMPLE_COMPANIES = ['Linear', 'https://posthog.com', 'Cal.com'];
 
 // Example goals shown as one-click buttons in the UI (your demo flow).
 export const EXAMPLE_GOALS = [
@@ -30,12 +33,25 @@ Final answer format (markdown):
 - Cite sources inline as [n] and end with a "Sources" list of the URLs you actually used.
 - Say plainly what you could not find.`;
 
-// Which engine runs a goal: 'claude' (tool-use agent) or 'olostep' (search -> extract -> Answers, no LLM key).
-// AGENT_MODE=claude|olostep forces one; otherwise Olostep-only is used when no real Anthropic key is set.
-export function agentMode(): 'claude' | 'olostep' {
-  const forced = process.env.AGENT_MODE;
-  if (forced === 'claude' || forced === 'olostep') return forced;
-  const k = process.env.ANTHROPIC_API_KEY?.trim() ?? '';
-  const looksReal = k.startsWith('sk-ant-') && k.length > 40 && !k.includes('...');
-  return looksReal ? 'claude' : 'olostep';
-}
+// Company research: Olostep gathering + writer step share this credit cap (~45 gather + ~20 write by default).
+export const COMPANY_MAX_CREDITS = Number(process.env.COMPANY_MAX_CREDITS ?? 100);
+
+export const COMPANY_SYSTEM_PROMPT = `You are a B2B sales research agent. You turn web sources about one company into a cited prospect report.
+You have Olostep tools (web_search, read_url, list_site_urls, extract, quick_answer). Sources are already gathered for you. If a section would otherwise say "Not found" (leadership names are the usual gap), make ONE targeted call first, e.g. quick_answer "Who are the founders and CEO of <company>?", then write the report. At most two tool calls in total.
+
+Write the final report in markdown with exactly these sections:
+# <Company name>
+**One-line summary** of what they do and for whom.
+## What they do
+## Products
+## Pricing  (plan names, prices, billing basis; say "not public" if so)
+## Team and leadership  (founders and executives with titles; headcount if known)
+## Recent news  (dated bullets, newest first)
+## Outreach angles  (3 bullets: a specific hook from the research and why it matters to them)
+## Sources  (numbered list: n. URL)
+
+Rules: cite every fact inline as [n] using the source numbers. Never invent facts, names or numbers. If a section has no support in the sources, write "Not found." Keep it tight: about 350-500 words before Sources.`;
+
+// Which engine runs: 'llm' (Groq / Claude agent) or 'olostep' (Olostep-only, no LLM key).
+// LLM_PROVIDER=groq|claude|openai|none (or AGENT_MODE=olostep) forces it; see lib/llm.ts.
+export { providerName, providerLabel } from './llm';
