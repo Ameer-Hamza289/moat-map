@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { sourceFor, rankIdeas, planFor, sectionsFor } from '../app/analyze/brief-data';
 import fixture from './fixtures/strategy-final.json';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import Brief from '../app/analyze/Brief';
 
 const idea = (title: string, score: number) => ({ title, description: '', rationale: '', evidence: [], impact: 1, effort: 1, confidence: 1, score });
 const strat = (o: any = {}) => ({ competitors: [], changes: [], analysis: { summary: 's', ideas: [idea('a', 1)], feature_gaps: [], switching_opportunities: [], pricing_opportunities: [] }, ...o }) as any;
@@ -68,5 +71,16 @@ describe('strategy-final fixture', () => {
   it('fills every section and gives the top three ideas a plan', () => {
     expect(sectionsFor(s, f.sources.length).map(x => x.id)).toEqual(['summary', 'ideas', 'market', 'competitors', 'changes', 'sources']);
     expect(rankIdeas(s.analysis.ideas).slice(0, 3).every((i: any) => planFor(s.plans, i))).toBe(true);
+  });
+});
+
+describe('Brief', () => {
+  it('renders a dangling citation as a muted chip with no link', () => {
+    const f = structuredClone(fixture) as any;
+    f.strategy.analysis.pricing_opportunities[0].evidence = [1, 99];
+    const html = renderToString(createElement(Brief, { final: f, onCopy() {}, onDownload() {}, copied: false }));
+    expect(html).toContain('aria-label="Source 99: not found"');
+    expect(html).not.toContain('href="#src-99"');
+    expect(html).toContain('href="#src-1"');
   });
 });

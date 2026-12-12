@@ -38,22 +38,27 @@ function Ext({ url, children, className = '' }: { url: string; children: ReactNo
 function Cites({ ns }: { ns?: number[] }) {
   const { sources, hot, setHot } = useContext(Hot);
   const reduce = useReducedMotion();
-  const list = [...new Set(ns ?? [])].map((n) => sourceFor(sources, n)).filter((s) => s !== null);
-  return list.map((s) => (
-    <a
-      key={s.n}
-      href={`#src-${s.n}`}
-      aria-label={`Source ${s.n}: ${s.host}`}
-      onMouseEnter={() => setHot(s.n)}
-      onMouseLeave={(e) => document.activeElement !== e.currentTarget && setHot(null)}
-      onFocus={() => setHot(s.n)}
-      onBlur={() => setHot(null)}
-      onClick={(e) => { e.preventDefault(); document.getElementById(`src-${s.n}`)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); }}
-      className={`${mono} ${focus} relative -top-1.5 mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-baseline text-[10px] font-medium ring-1 transition-colors ${hot === s.n ? 'bg-[#1D9BF0] text-white ring-[#1D9BF0]' : 'bg-[#1D9BF0]/12 text-[#0B6DB7] ring-[#1D9BF0]/30 hover:bg-[#1D9BF0]/25'}`}
-    >
-      {s.n}
-    </a>
-  ));
+  const chip = `${mono} relative -top-1.5 mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded px-1 align-baseline text-[10px] font-medium ring-1`;
+  return [...new Set(ns ?? [])].map((n) => {
+    const s = sourceFor(sources, n);
+    // A number with no matching source: shown muted, not a link.
+    if (!s) return <span key={n} aria-label={`Source ${n}: not found`} className={`${chip} text-[#0A1F33]/40 ring-[#0B3A5E]/15`}>{n}</span>;
+    return (
+      <a
+        key={n}
+        href={`#src-${n}`}
+        aria-label={`Source ${n}: ${s.host}`}
+        onMouseEnter={() => setHot(n)}
+        onMouseLeave={(e) => document.activeElement !== e.currentTarget && setHot(null)}
+        onFocus={() => setHot(n)}
+        onBlur={() => setHot(null)}
+        onClick={(e) => { e.preventDefault(); document.getElementById(`src-${n}`)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); }}
+        className={`${chip} ${focus} transition-colors ${hot === n ? 'bg-[#1D9BF0] text-white ring-[#1D9BF0]' : 'bg-[#1D9BF0]/12 text-[#0B6DB7] ring-[#1D9BF0]/30 hover:bg-[#1D9BF0]/25'}`}
+      >
+        {n}
+      </a>
+    );
+  });
 }
 
 function Section({ id, children }: { id: string; children: ReactNode }) {
