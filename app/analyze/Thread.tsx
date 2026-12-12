@@ -131,7 +131,10 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
             {t.error && (
               <div role="alert" className="border-l-2 border-[#b4441c] py-3 pl-3.5">
                 <b className="block">{t.error}</b>
-                <span className={`text-[13px] ${muted}`}>Progress so far is kept above.</span>
+                <span className={`text-[13px] ${muted}`}>
+                  {/* lib/limits.ts doesn't count a failed run against the daily budget; only strategy runs keep a checkpoint. */}
+                  You weren’t charged for this attempt.{t.resume ? ' Try again picks up from the last finished step.' : ''}
+                </span>
                 <br />
                 <button type="button" onClick={() => onRetry(t.id)} disabled={turns.some((x) => x.running)} className={`mt-2 rounded-sm text-[13px] font-semibold text-[#1D9BF0] hover:underline disabled:opacity-40 ${focus}`}>Try again</button>
               </div>

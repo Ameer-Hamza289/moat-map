@@ -4,7 +4,7 @@
 //   tools again to fill gaps; with no LLM key, Olostep Answers writes it instead.
 import type { AgentEvent } from './agent';
 import { runAgent } from './agent';
-import { getLLM } from './llm';
+import { getLLM, LLMUnavailableError } from './llm';
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
 import { critique } from './critic';
 import { COMPANY_SYSTEM_PROMPT, COMPANY_MAX_CREDITS } from './config';
@@ -217,7 +217,9 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
   let hiring: HiringSignals | null = null;
   if (signals && careersUrl) {
     credits += signals.cost;
-    hiring = signals.data;
+    // Extraction can hand back a string where the schema says list: keep only real lists, so the report can't crash on it.
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined);
+    hiring = signals.data && { ...signals.data, departments: list(signals.data.departments), notable_roles: list(signals.data.notable_roles), locations: list(signals.data.locations) };
     const roles = hiring?.open_roles_count ?? hiring?.notable_roles?.length;
     if (hiring && hasSignals(hiring)) addSource({ url: careersUrl, title: `${company} careers page (hiring signals)`, kind: 'signals', content: signalsText(hiring) });
     yield {
@@ -236,26 +238,32 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
   // 4. Write the report.
   if (llm) {
     const goal = writerBrief(company, website, sources, llm.contextChars);
-    for await (const e of runAgent(goal, {
-      llm,
-      system: COMPANY_SYSTEM_PROMPT,
-      maxSteps: Number(process.env.COMPANY_AGENT_STEPS ?? 4),
-      maxCredits: COMPANY_MAX_CREDITS,
-      creditsSpent: credits,
-      sources: sources.map((s) => s.url),
-    })) {
-      if (e.type !== 'final') { yield e; continue; }
-      // Critic: every factual line must cite a real source, or it is dropped / flagged.
-      yield { type: 'tool_call', id: 'critic', name: 'critic', input: { check: 'citations' } };
-      const c = critique(e.text);
-      yield { type: 'tool_result', id: 'critic', name: 'critic', summary: c.summary, credits: 0, ok: true };
-      // The writer's "# Title" has the company's real casing ("PostHog", not "Posthog").
-      const title = c.text.match(/^#\s+(.{2,60})$/m)?.[1]?.trim();
-      if (title && title.toLowerCase().replace(/\W/g, '') === company.toLowerCase().replace(/\W/g, '')) meta.company = title;
-      remember(input, meta, c.text, e.sources);
-      yield { ...e, text: c.text, steps: steps + e.steps + 1, meta };
+    try {
+      for await (const e of runAgent(goal, {
+        llm,
+        system: COMPANY_SYSTEM_PROMPT,
+        maxSteps: Number(process.env.COMPANY_AGENT_STEPS ?? 4),
+        maxCredits: COMPANY_MAX_CREDITS,
+        creditsSpent: credits,
+        sources: sources.map((s) => s.url),
+      })) {
+        if (e.type !== 'final') { yield e; continue; }
+        // Critic: every factual line must cite a real source, or it is dropped / flagged.
+        yield { type: 'tool_call', id: 'critic', name: 'critic', input: { check: 'citations' } };
+        const c = critique(e.text);
+        yield { type: 'tool_result', id: 'critic', name: 'critic', summary: c.summary, credits: 0, ok: true };
+        // The writer's "# Title" has the company's real casing ("PostHog", not "Posthog").
+        const title = c.text.match(/^#\s+(.{2,60})$/m)?.[1]?.trim();
+        if (title && title.toLowerCase().replace(/\W/g, '') === company.toLowerCase().replace(/\W/g, '')) meta.company = title;
+        remember(input, meta, c.text, e.sources);
+        yield { ...e, text: c.text, steps: steps + e.steps + 1, meta };
+      }
+      return;
+    } catch (e) {
+      // Every LLM provider is out (e.g. a daily quota): write the report the Olostep-only way from the same sources.
+      if (!(e instanceof LLMUnavailableError)) throw e;
+      yield { type: 'text', text: 'LLM provider unavailable, so the report is written with Olostep instead.' };
     }
-    return;
   }
 
   for await (const e of olostepWriter(company, website, sources, credits, steps + 1, meta, hiring)) {

@@ -31,7 +31,7 @@ export function checkEnv(env: Env = process.env, production = env.NODE_ENV === '
 
   try {
     if (!providerName(env) && !['none', 'olostep'].includes((env.LLM_PROVIDER ?? '').trim().toLowerCase()))
-      warnings.push('No usable LLM key (GROQ_API_KEY, ANTHROPIC_API_KEY or OPENAI_API_KEY, matching LLM_PROVIDER if set): the app runs in Olostep-only mode.');
+      warnings.push('No usable LLM key (GROQ_API_KEY, ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY, matching LLM_PROVIDER if set): the app runs in Olostep-only mode.');
   } catch (e) {
     errors.push((e as Error).message);
   }

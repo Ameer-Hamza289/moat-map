@@ -41,6 +41,24 @@ describe('LLM failover', () => {
     await expect(llm.chat(req)).rejects.toBeInstanceOf(LLMUnavailableError);
   });
 
+  it('keeps provider bodies (account ids, quotas) out of the error a user can see', async () => {
+    const body = '{"error":{"message":"Rate limit reached in organization `org_01secret` on tokens per day (TPD)","code":"rate_limit_exceeded"}}';
+    const { llm } = await llmWith(() => new Response(body, { status: 429 }));
+    const err = await llm.chat(req).catch((e) => e);
+    expect(err.message).toBe('No analysis provider available');
+    expect(JSON.stringify(err.causes)).not.toContain('org_01secret');
+  });
+
+  it('company research still writes a report when every provider is down', async () => {
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    await llmWith(() => new Response('{}', { status: 503 }));
+    const { researchCompany } = await import('../lib/company');
+    const events: any[] = [];
+    for await (const e of researchCompany('https://mock-company-fallback.example')) events.push(e);
+    expect(events.some((e) => e.type === 'error')).toBe(false);
+    expect(events.at(-1).type).toBe('final');
+  });
+
   it('classifies outages vs bad requests', async () => {
     const { isUnavailable } = await llmWith(() => ok(''));
     expect(isUnavailable({ status: 503 })).toBe(true);

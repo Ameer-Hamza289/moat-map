@@ -19,10 +19,16 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
   const [settings, setSettings] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [chats, setChats] = useState(initial);
+  const [usage, setUsage] = useState<{ left: number; limit: number } | null>(null);
   useEffect(() => setChats(initial), [initial]);
-  // A chat was saved (ResearchApp): reload the list without re-rendering the page under it.
+  // A chat was saved (ResearchApp): reload the list and the credits left, without re-rendering the page under it.
   useEffect(() => {
-    const reload = () => fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).then((l) => Array.isArray(l) && setChats(l)).catch(() => {});
+    const loadUsage = () => fetch('/api/usage').then((r) => (r.ok ? r.json() : null)).then((u) => u && setUsage(u)).catch(() => {});
+    const reload = () => {
+      fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).then((l) => Array.isArray(l) && setChats(l)).catch(() => {});
+      loadUsage();
+    };
+    loadUsage();
     addEventListener('chats-changed', reload);
     return () => removeEventListener('chats-changed', reload);
   }, []);
@@ -64,6 +70,11 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
       </SidebarContent>
 
       <SidebarFooter>
+        {usage && (
+          <p className="px-2 text-xs text-sidebar-foreground/60 group-data-[collapsible=icon]:hidden" title="Resets at midnight UTC. A full analysis uses about 120.">
+            <span className="font-medium text-sidebar-foreground">{usage.left}</span> of {usage.limit} credits left today
+          </p>
+        )}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton onClick={() => setFeedback(true)} tooltip="Feedback">

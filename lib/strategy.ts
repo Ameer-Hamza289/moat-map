@@ -27,6 +27,9 @@ const REDDIT_PER_COMPANY = Number(process.env.VOICE_REDDIT_PER_COMPANY ?? 2);
 const VOICE_DOMAINS = ['reddit.com', 'news.ycombinator.com', 'g2.com', 'capterra.com', 'trustpilot.com', 'producthunt.com'];
 const YEAR = new Date().getFullYear();
 const TIMEMACHINE = process.env.TIMEMACHINE !== '0';
+// Archive reads are slow (each Wayback scrape can retry up to 3 x 90 s): past this, a competitor's history is skipped
+// so the run still finishes inside the route's 300 s limit.
+const HISTORY_MS = Number(process.env.TIMEMACHINE_TIMEOUT_MS ?? 90_000);
 
 type Src = { n: number; url: string; title: string };
 export type Profile = { name: string; one_liner: string; category: string; audience: string; key_features: string[]; pricing: string; differentiators: string[]; sources: number[] };
@@ -328,8 +331,13 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       for (const c of research) yield { type: 'tool_call', id: `history_${c.name}`, name: 'site_history', input: { url: c.website, source: 'web.archive.org' } };
       historyP = run.step('history', () => Promise.all(research.map((c) => {
         const pricingUrl = sources.find((s) => s.title === `${c.name} pricing`)?.url;
-        return competitorHistory({ name: c.name, website: c.website, pricingUrl }, { canSpend })
-          .catch((e: any) => ({ competitor: c.name, website: c.website, pages: [], events: [], newPaths: null, note: `Error: ${String(e?.message ?? e).slice(0, 120)}` } as CompetitorHistory));
+        const empty = (note: string) => ({ competitor: c.name, website: c.website, pages: [], events: [], newPaths: null, note } as CompetitorHistory);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        return Promise.race([
+          competitorHistory({ name: c.name, website: c.website, pricingUrl }, { canSpend })
+            .catch((e: any) => empty(`Error: ${String(e?.message ?? e).slice(0, 120)}`)),
+          new Promise<CompetitorHistory>((res) => { timer = setTimeout(() => res(empty('The web archive was too slow; skipped')), HISTORY_MS); }),
+        ]).finally(() => clearTimeout(timer));
       })));
     }
 
@@ -463,6 +471,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     // Crash: keep the trace and the checkpoint, and tell the caller how to resume.
     finished = true;
     const message = String(e?.message ?? e);
+    console.error(`[strategy] run ${run.id} failed:`, e);
     await run.save({ owner: opts.owner, status: 'failed', error: message, completed: Object.keys(ck.stages) });
     yield {
       type: 'error',

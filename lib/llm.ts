@@ -7,7 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { recordSpan } from './telemetry';
 
-export type ProviderName = 'groq' | 'claude' | 'openai';
+export type ProviderName = 'groq' | 'claude' | 'openai' | 'openrouter';
 
 export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; input: Record<string, any> };
@@ -51,12 +51,16 @@ const PROVIDERS: Record<ProviderName, { keyVar: string; baseUrl?: string; defaul
   claude: { keyVar: 'ANTHROPIC_API_KEY', defaultModel: 'claude-opus-5-5', contextChars: 80000 },
   groq: { keyVar: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'openai/gpt-oss-120b', contextChars: 13000 },
   openai: { keyVar: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5', contextChars: 60000 },
+  // Another account's quota for when Groq's free daily tokens run out; same open model, paid per token.
+  openrouter: { keyVar: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openai/gpt-oss-120b', contextChars: 40000 },
 };
+const ORDER: ProviderName[] = ['groq', 'claude', 'openai', 'openrouter'];
 
 const ALIASES: Record<string, ProviderName> = {
   claude: 'claude', anthropic: 'claude',
   groq: 'groq',
   openai: 'openai', 'openai-compatible': 'openai',
+  openrouter: 'openrouter',
 };
 
 type Env = Record<string, string | undefined>;
@@ -71,7 +75,7 @@ function hasKey(p: ProviderName, env: Env = process.env): boolean {
 /**
  * Which LLM to use, or null for Olostep-only mode.
  * LLM_PROVIDER=groq|claude|openai|none forces one (AGENT_MODE=olostep also means none).
- * Otherwise: the first of groq, claude, openai that has a real key.
+ * Otherwise: the first of groq, claude, openai, openrouter that has a real key.
  */
 export function providerName(env: Env = process.env): ProviderName | null {
   if (env.AGENT_MODE === 'olostep') return null;
@@ -79,10 +83,10 @@ export function providerName(env: Env = process.env): ProviderName | null {
   if (forced === 'none' || forced === 'olostep') return null;
   if (forced) {
     const p = ALIASES[forced];
-    if (!p) throw new Error(`Unknown LLM_PROVIDER "${forced}". Use groq, claude, openai or none.`);
+    if (!p) throw new Error(`Unknown LLM_PROVIDER "${forced}". Use groq, claude, openai, openrouter or none.`);
     return hasKey(p, env) ? p : null;
   }
-  return (['groq', 'claude', 'openai'] as ProviderName[]).find((p) => hasKey(p, env)) ?? null;
+  return ORDER.find((p) => hasKey(p, env)) ?? null;
 }
 
 // Worker models for small extraction steps. On Groq each model has its own tokens-per-minute budget,
@@ -115,7 +119,7 @@ export function getLLM(tier: Tier = 'main', slot = 0): LLM | null {
   const siblings = [...new Set([buildLLM(p, 'main', 0, true).model, ...[0, 1, 2].map((s) => buildLLM(p, 'worker', s, true).model)])]
     .filter((m) => m !== primary.model)
     .map((m) => withModel(primary, m));
-  const backups = (['groq', 'claude', 'openai'] as ProviderName[]).filter((b) => b !== p && hasKey(b)).map((b) => buildLLM(b, tier, slot, false));
+  const backups = ORDER.filter((b) => b !== p && hasKey(b)).map((b) => buildLLM(b, tier, slot, false));
   return new FailoverLLM([primary, ...siblings, ...backups]);
 }
 
@@ -147,7 +151,9 @@ function buildLLM(p: ProviderName, tier: Tier, slot: number, isPrimary: boolean)
 /** Every configured LLM provider is unavailable. Callers fall back to Olostep (see lib/strategy.ts). */
 export class LLMUnavailableError extends Error {
   constructor(public causes: string[]) {
-    super(`No LLM provider available: ${causes.join(' | ').slice(0, 400)}`);
+    // The causes carry provider bodies (account ids, quotas): server logs only, never the message a user may see.
+    super('No analysis provider available');
+    console.error('[llm] every provider failed:', causes.join(' | '));
   }
 }
 
@@ -195,7 +201,7 @@ class FailoverLLM implements LLM {
 }
 
 export function providerLabel(p: ProviderName | null): string {
-  return p === 'claude' ? 'Claude' : p === 'groq' ? 'Groq' : p === 'openai' ? 'OpenAI-compatible LLM' : 'Olostep only';
+  return p === 'claude' ? 'Claude' : p === 'groq' ? 'Groq' : p === 'openai' ? 'OpenAI-compatible LLM' : p === 'openrouter' ? 'OpenRouter' : 'Olostep only';
 }
 
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 120000);
@@ -342,7 +348,12 @@ class OpenAICompatLLM implements LLM {
       const text = await res.text();
       // 429 = per-minute token limit on Groq's free tier; a per-day limit won't lift by waiting, so fail fast.
       const retryable = (res.status === 429 && !/per day|TPD|RPD/i.test(text)) || res.status >= 500;
-      if (!retryable || i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`), { retries: i, status: res.status });
+      if (!retryable || i >= tries - 1) {
+        // The body can name the account (org id) and its quota: log it, keep only the status and error code in the message.
+        console.warn(`[llm] ${this.provider}:${this.model} ${res.status}: ${text.slice(0, 600)}`);
+        const code = String(safeJson(text)?.error?.code ?? '').replace(/[^\w.-]/g, '').slice(0, 40);
+        throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}${code ? ` (${code})` : ''}`), { retries: i, status: res.status });
+      }
       const wait = Number(res.headers.get('retry-after')) * 1000 || RETRY_BASE_MS * 2 ** i;
       await new Promise((r) => setTimeout(r, Math.min(wait, 30000)));
     }

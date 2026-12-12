@@ -79,6 +79,21 @@ describe('admit', () => {
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
   });
 
+  it('does not charge the user for a run that fails, but still counts it against the global cap', async () => {
+    async function* fails() { yield { type: 'tool_result', credits: 25 } as any; yield { type: 'error', message: 'No analysis provider available' } as any; }
+    async function* crashes() { yield { type: 'tool_result', credits: 25 } as any; throw new Error('boom'); }
+    await drain((await admit(post({}), 'a@x.com', { spends: true }) as Admitted).track(fails()));
+    await expect(drain((await admit(post({}), 'a@x.com', { spends: true }) as Admitted).track(crashes()))).rejects.toThrow('boom');
+    const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    expect(a.creditsLeft).toBe(200); // the user paid nothing
+    await a.release();
+    const b = (await admit(post({}), 'b@x.com', { spends: true })) as Admitted;
+    expect(b.creditsLeft).toBe(200); // min(200, 300 - 50 global)
+    await b.release();
+    await drain((await admit(post({}), 'c@x.com', { spends: true }) as Admitted).track(spend(200)));
+    expect(((await admit(post({}), 'd@x.com', { spends: true })) as Admitted).creditsLeft).toBe(50); // 300 - 50 failed - 200
+  });
+
   it('applies a global daily cap across users', async () => {
     const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
     await drain(a.track(spend(150)));

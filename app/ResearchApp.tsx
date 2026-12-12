@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
@@ -113,6 +114,19 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     abortRef.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // New analysis while on a chat this page started: the URL went /analyze -> /analyze/<id> by replaceState, so the
+  // router keeps this same component (same key) when the link goes back to /analyze. Start a blank chat here instead.
+  const path = usePathname();
+  useEffect(() => {
+    if (path !== '/analyze' || !idRef.current) return;
+    if (turnsRef.current.some((t) => t.running)) saveChat(true);
+    abortRef.current?.abort();
+    idRef.current = undefined;
+    dirty.current = false;
+    setTurns([]); setQ(''); setTab(0); setNotion(null); setEmail(null); setEmailError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
 
   // When a turn finishes, put the cursor back in the message box.
   useEffect(() => {
@@ -324,11 +338,14 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
         className="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-4 pb-1 text-[16px] leading-7 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       />
       <div className="flex items-center justify-end gap-3 pr-2.5 pb-2.5 pl-5">
+        {!q.trim() && !running && !turns.length && ( // why Send is greyed out
+          <span id="send-hint" className={`mr-auto text-xs ${muted}`}>Type a website or a sentence about your business to start</span>
+        )}
         {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
         {running ? (
           <button type="button" onClick={() => abortRef.current?.abort()} aria-label="Stop" title="Stop" className={roundBtn}><SquareIcon className="size-3.5 fill-current" /></button>
         ) : (
-          <button type="submit" disabled={!q.trim()} aria-label="Send" title="Send" className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
+          <button type="submit" disabled={!q.trim()} aria-label="Send" aria-describedby={!q.trim() && !turns.length ? 'send-hint' : undefined} title={q.trim() ? 'Send' : 'Type a message first'} className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
         )}
       </div>
     </form>

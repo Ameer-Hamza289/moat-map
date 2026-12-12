@@ -160,12 +160,14 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
     const track = <T,>(gen: AsyncGenerator<T>): AsyncGenerator<T> => (async function* () {
       let toolCredits = 0;
       let finalCredits: number | null = null;
+      let failed = false; // ended on our side's error: the user isn't charged (Try again resumes it)
       let checked = Date.now();
       try {
         for await (const e of gen) {
           const ev = e as any;
           if (ev?.type === 'tool_result' && Number.isFinite(ev.credits)) toolCredits += ev.credits;
           if (ev?.type === 'final' && Number.isFinite(ev.credits)) finalCredits = ev.credits;
+          if (ev?.type === 'error') failed = true;
           // Replaced by a newer run of this user's: stop here (leaving the loop closes `gen`).
           if (locked && Date.now() - checked > 2000) {
             checked = Date.now();
@@ -173,11 +175,17 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
           }
           yield e;
         }
+      } catch (e) {
+        failed = true;
+        throw e;
       } finally {
         const spent = Math.max(toolCredits, finalCredits ?? 0);
         if (spent > 0) {
           const ttl = 2 * 86400;
-          await Promise.all([s.incr(`credits:${user}:${day()}`, spent, ttl), s.incr(`credits:*:${day()}`, spent, ttl)]).catch(() => {});
+          // The global cap always counts real spend, so failing runs can't drain the account unnoticed.
+          // ponytail: a user's failed runs are free; the per-minute rate limit and global cap bound abuse.
+          const userCharge = failed && finalCredits === null ? [] : [s.incr(`credits:${user}:${day()}`, spent, ttl)];
+          await Promise.all([...userCharge, s.incr(`credits:*:${day()}`, spent, ttl)]).catch(() => {});
         }
         await release();
       }
@@ -198,4 +206,11 @@ export async function tooManyAttempts(req: Request, scope: string, max: number):
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   const n = await counterStore().incr(`${scope}:${ip}:${Math.floor(Date.now() / 900_000)}`, 1, 900).catch(() => 0);
   return n > max;
+}
+
+/** Credits this user can still spend today (the lower of their quota and the app's), for the sidebar. */
+export async function creditsLeftToday(who: string): Promise<{ left: number; limit: number }> {
+  const s = counterStore();
+  const [mine, all] = await Promise.all([s.get(`credits:${who.toLowerCase()}:${day()}`), s.get(`credits:*:${day()}`)]);
+  return { left: Math.max(0, Math.min(LIMITS.userDailyCredits - mine, LIMITS.globalDailyCredits - all)), limit: LIMITS.userDailyCredits };
 }

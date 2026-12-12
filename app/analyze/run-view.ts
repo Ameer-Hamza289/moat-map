@@ -114,7 +114,7 @@ export function deriveRun(steps: Step[], opts: { strategy: boolean; running: boo
       if (st.kind === 'thinking') { if (st.text.trim()) lines.push({ type: 'think', text: publicError(st.text.trim()), at: st.at }); continue; }
       const m = /Budget: (\d+) credits/.exec(st.text);
       if (m) creditCap = Number(m[1]);
-      if (opts.strategy && st.text.startsWith('LLM provider unavailable') && lastStage) { lastStage.fallbacks.push(FALLBACK_NOTE); lines.push({ type: 'note', text: FALLBACK_NOTE, at: st.at, warn: true }); }
+      if (st.text.startsWith('LLM provider unavailable')) { lastStage?.fallbacks.push(FALLBACK_NOTE); lines.push({ type: 'note', text: FALLBACK_NOTE, at: st.at, warn: true }); }
       else if (!opts.strategy || !st.text.startsWith('Plan:')) { notes.push(publicError(st.text)); lines.push({ type: 'note', text: publicError(st.text), at: st.at }); }
       continue;
     }

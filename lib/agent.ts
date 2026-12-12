@@ -48,7 +48,7 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
       res = await ask();
     } catch (e: any) {
       // Request too large (Groq free tier: ~8k tokens per request): shrink earlier tool results and retry once.
-      if (!/\b413\b|too large|context length/i.test(String(e?.message))) throw e;
+      if (!/\b413\b|too large|context.length/i.test(String(e?.message))) throw e;
       for (const m of messages) if (m.role === 'tool') for (const r of m.results) r.content = r.content.slice(0, 700);
       res = await ask();
     }
