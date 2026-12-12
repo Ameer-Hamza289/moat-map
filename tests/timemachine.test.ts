@@ -134,7 +134,7 @@ describe('backtest', () => {
     };
     h.events = diffPages(h.pages);
     const llm = fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises the price again', by: '2026-08', probability: 0.8, evidence: [2] }] }));
-    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', why: 'Price went to $19 in June 2026.', happened_on: '2026-06-01', evidence_line: 'Pricing page prices changed: $15 → $19' }] }));
+    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', evidence: user.match(/(E\d+) \(2026-06-01\) Pricing page prices changed/)![1], why: 'Price went to $19.' }] }));
     const b = await backtest(llm, judge, [h], { today: '2026-12-12', months: 12, validIds: new Set([1, 2, 3]) });
     expect(b!.cutoff).toBe('2025-12-12');
     expect(llm.seen[0]).toContain('$15');
@@ -147,18 +147,30 @@ describe('backtest', () => {
 
 describe('judgeOutcome (checked in code)', () => {
   const p: Prediction = { id: 'x', competitor: 'Rival', claim: 'Adds a free plan', by: '2026-07', probability: 0.6, signals: [], evidence: [1], made_at: '', data_cutoff: '2025-12-12', status: 'open' };
-  const ev = '- 2026-12-03 [9] Free plan appears on the pricing page\n- 2026-05-01 [8] Starts mentioning AI on the pricing page';
-  it('turns a hit that came after the deadline into a miss', () => {
-    const r = judgeOutcome(p, { outcome: 'hit', why: 'Free plan on 2026-12-03', evidence_line: 'Free plan appears on the pricing page' }, ev, '2026-12-12');
+  const items = [
+    { id: 'E1', at: '2026-05-01', text: 'Starts mentioning AI on the pricing page' },
+    { id: 'E2', at: '2026-06-20', text: 'pricing page: prices $10, $17; free plan no' },
+    { id: 'E3', at: '2026-12-03', text: 'Free plan appears on the pricing page' },
+  ];
+  it('turns a hit dated after the deadline into a miss, using our date not the judge\'s', () => {
+    const r = judgeOutcome(p, { outcome: 'hit', evidence: 'E3' }, items, '2026-12-12');
     expect(r.status).toBe('miss');
-    expect(r.resolution).toContain('after the 2026-07 deadline');
+    expect(r.resolution).toContain('2026-12-03');
   });
-  it('keeps a hit open when the quoted line is not in the evidence', () => {
-    expect(judgeOutcome(p, { outcome: 'hit', why: 'x', evidence_line: 'A free plan exists on 2026-12-10', happened_on: '2026-06-10' }, ev, '2026-12-12').status).toBe('open');
+  it('keeps a call open when the judge cites no real evidence, and shows no invented reason', () => {
+    const r = judgeOutcome(p, { outcome: 'hit', evidence: 'E9' }, items, '2026-12-12');
+    expect(r.status).toBe('open');
+    expect(r.resolution).toBe('Not settled by the archived versions after the forecast.');
   });
-  it('accepts an on-time hit and ignores a miss before the deadline', () => {
-    expect(judgeOutcome({ ...p, claim: 'AI on pricing' }, { outcome: 'hit', why: 'x', evidence_line: 'Starts mentioning AI on the pricing page' }, ev, '2026-12-12').status).toBe('hit');
-    expect(judgeOutcome({ ...p, by: '2027-03' }, { outcome: 'miss', why: 'x' }, ev, '2026-12-12').status).toBe('open');
+  it('accepts an on-time hit and shows the cited evidence as the reason', () => {
+    const r = judgeOutcome({ ...p, claim: 'AI on pricing' }, { outcome: 'hit', evidence: 'E1' }, items, '2026-12-12');
+    expect(r.status).toBe('hit');
+    expect(r.resolution).toBe('2026-05-01: Starts mentioning AI on the pricing page');
+  });
+  it('needs a passed deadline and a version from before it for a miss', () => {
+    expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E2' }, items, '2026-12-12').status).toBe('miss');
+    expect(judgeOutcome(p, { outcome: 'miss', evidence: 'E3' }, items, '2026-12-12').status).toBe('open');
+    expect(judgeOutcome({ ...p, by: '2027-03' }, { outcome: 'miss', evidence: 'E2' }, items, '2026-12-12').status).toBe('open');
   });
 });
 

@@ -38,7 +38,7 @@ export type Prediction = {
   id: string; competitor: string; claim: string; by: string; probability: number; signals: string[]; evidence: number[];
   made_at: string; data_cutoff: string; status: 'open' | 'hit' | 'miss'; model?: string; resolved_at?: string; resolution?: string; prev_hash?: string; hash?: string;
 };
-export type Backtest = { cutoff: string; horizon: string; predictions: Prediction[]; skipped?: string[]; hits: number; misses: number; unresolved: number; brier: number | null; baselineBrier: 0.25 };
+export type Backtest = { cutoff: string; horizon: string; predictions: Prediction[]; skipped?: string[]; scored?: number; hits: number; misses: number; unresolved: number; brier: number | null; baselineBrier: 0.25 };
 export type LedgerStats = { total: number; open: number; hits: number; misses: number; brier: number | null; resolvedNow: number };
 export type TimeMachine = { histories: CompetitorHistory[]; forecast: Prediction[]; backtest: Backtest | null; ledger: LedgerStats; note?: string };
 
@@ -356,6 +356,7 @@ async function forecastOne(llm: LLM, h: CompetitorHistory, o: ForecastOpts): Pro
 From each competitor's site history (dated changes to its homepage, pricing page and sitemap), predict up to ${per} concrete public moves per competitor between ${o.asOf} and ${until}.
 Rules:
 - Each claim must be checkable later on the competitor's own homepage or pricing page: a price change with direction, a new or removed plan, a free plan added or removed, a new product area or term (AI, enterprise, usage-based pricing...), a homepage repositioning.
+- Only predict removing or changing something the latest version actually shows (e.g. don't predict removing a free plan when the latest pricing page has none).
 - Base each claim on a trend in the history (a repeated move, a direction, a new sitemap section that is not launched yet). Name those signals.
 - Predict changes only. Never predict that something stays the same, continues or remains.
 - Be specific enough that a later version of the page settles it: name the plan, the price or price range, the term or the headline idea. Not "raises prices" but "raises Pro from $15 to $17-20".
@@ -383,13 +384,28 @@ ${UNTRUSTED_POLICY}`;
 const ResolveSchema = z.object({
   results: z.array(z.object({
     id: z.string(), outcome: z.enum(['hit', 'miss', 'unclear']).catch('unclear'), why: z.string().default(''),
-    happened_on: z.string().optional(), evidence_line: z.string().optional(),
+    evidence: z.preprocess((v) => String(v ?? '').match(/E\d+/i)?.[0]?.toUpperCase(), z.string().optional()),
   })).default([]),
 });
 
+/** One numbered piece of post-cutoff evidence the judge may cite: an archived version or a change between two. */
+export type EvidenceItem = { id: string; at: string; text: string };
+
+/** Every archived version and change after the cutoff, oldest first, numbered E1, E2... */
+export function evidenceAfter(h: CompetitorHistory, cutoff: string): EvidenceItem[] {
+  const items = [
+    ...h.pages.filter((p) => p.at > cutoff).map((p) => ({ at: p.at, text: p.kind === 'pricing'
+      ? `pricing page: prices ${p.prices.join(', ') || 'none shown'}; plans ${p.plans.join(', ') || '?'}; free plan ${p.free ? 'yes' : 'no'}; mentions ${p.terms.join(', ') || 'none of the watched terms'}`
+      : `homepage: headline "${p.headline}"; mentions ${p.terms.join(', ') || 'none of the watched terms'}` })),
+    ...h.events.filter((e) => e.at > cutoff).map((e) => ({ at: e.at, text: e.what })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  return items.map((x, i) => ({ id: `E${i + 1}`, ...x }));
+}
+
 /**
  * Judge each prediction against what the competitor's site showed after it was made. A judge model from another
- * family (LLM_JUDGE_MODEL) reads only post-cutoff evidence. A prediction whose deadline has not passed can only hit.
+ * family (LLM_JUDGE_MODEL) reads only post-cutoff evidence and must cite it by id; code takes the date from our
+ * own data, so a made-up date or quote cannot score.
  */
 export async function resolve(judge: LLM, preds: Prediction[], after: CompetitorHistory[], today: string): Promise<Prediction[]> {
   const open = preds.filter((p) => p.status === 'open');
@@ -400,24 +416,27 @@ export async function resolve(judge: LLM, preds: Prediction[], after: Competitor
   for (const [comp, list] of byComp) {
     const h = after.find((x) => x.competitor === comp);
     const cutoff = list[0].data_cutoff;
-    const later = h ? { ...h, pages: h.pages.filter((p) => p.at > cutoff), events: h.events.filter((e) => e.at > cutoff) } : null;
-    if (!later || (!later.pages.length && !later.events.length)) {
+    const items = h ? evidenceAfter(h, cutoff) : [];
+    if (!items.length) {
       for (const p of list) out.set(p.id, { ...p, resolution: `No archived version of ${comp}'s pages after ${cutoff}.` });
       continue;
     }
-    const ev = historyBlock(later, Math.floor(judge.contextChars * 0.6));
+    const ev = items.map((x) => `${x.id} (${x.at}) ${x.text}`).join('\n').slice(0, Math.floor(judge.contextChars * 0.6));
     const system = `You check forecasts about a competitor against what its website showed after the forecast was made (${cutoff}). Today is ${today}.
-For each prediction answer "hit" if the evidence shows it happened, "miss" if the deadline has passed and the evidence shows it did not happen by then, otherwise "unclear".
-Be strict and use only the evidence lines given, never outside knowledge: a hit needs a specific matching change. For a hit, copy the single evidence line that shows it into "evidence_line" and give its date (YYYY-MM-DD) as "happened_on". Give a one-sentence why, citing dates.
-Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "why": string, "happened_on": string, "evidence_line": string}]}.
+The evidence is a numbered list (E1, E2...) of archived versions and changes, each with its date. Use only that list, never outside knowledge.
+For each prediction:
+- "hit": one evidence item shows the predicted change. Put that item's id in "evidence".
+- "miss": the deadline has passed and the latest item on or before the deadline shows it had not happened. Put that item's id in "evidence".
+- "unclear": anything else, including no item from before the deadline.
+Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "evidence": "E<n>", "why": string}]}.
 ${UNTRUSTED_POLICY}`;
-    const user = `${fence(`after-cutoff`, `${comp} after ${cutoff}`, ev)}\n\nPredictions:\n${list.map((p) => `- id ${p.id}: "${p.claim}" by ${p.by} (deadline ${p.by < today.slice(0, 7) ? 'passed' : 'not yet passed'})`).join('\n')}`;
+    const user = `${fence('after-cutoff', `${comp} after ${cutoff}`, ev)}\n\nPredictions:\n${list.map((p) => `- id ${p.id}: "${p.claim}" by ${p.by} (deadline ${p.by < today.slice(0, 7) ? 'passed' : 'not yet passed'})`).join('\n')}`;
     try {
       const v = validate('resolve', ResolveSchema, await askJson(judge, system, user, 1500));
       for (const r of v.results) {
         const p = out.get(r.id);
         if (!p || p.status !== 'open') continue;
-        out.set(p.id, judgeOutcome(p, r, ev, today));
+        out.set(p.id, judgeOutcome(p, r, items, today));
       }
     } catch (e: any) {
       for (const p of list) out.set(p.id, { ...p, resolution: `Not judged: ${explain(e)}.` });
@@ -427,19 +446,22 @@ ${UNTRUSTED_POLICY}`;
 }
 
 /**
- * The judge's answer, checked in code: a hit must quote a line that is really in the evidence, and that line's
- * date must fall on or before the end of the deadline month. A late hit is a miss; an unproven hit stays open.
+ * The judge's answer, checked in code. The cited evidence id must exist; its date comes from our data, not the
+ * judge. A hit dated after the deadline is a miss. A miss needs a passed deadline and a cited version from on or
+ * before it. The shown reason is the cited evidence itself, so invented details never reach the brief.
  */
-export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'unclear'; why: string; happened_on?: string; evidence_line?: string }, evidence: string, today: string): Prediction {
+export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'unclear'; evidence?: string }, items: EvidenceItem[], today: string): Prediction {
   const due = p.by < today.slice(0, 7);
-  if (r.outcome === 'miss') return due ? { ...p, status: 'miss', resolved_at: today, resolution: r.why } : p;
-  if (r.outcome !== 'hit') return { ...p, resolution: r.why || 'The archived versions after the forecast do not show it either way.' };
-  const quote = (r.evidence_line ?? '').replace(/^[-\s]+/, '').trim();
-  const line = quote.length >= 12 ? evidence.split('\n').find((l) => l.includes(quote.slice(0, 80))) : undefined;
-  const when = line?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.happened_on?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
-  if (!line || !when) return { ...p, resolution: `Not confirmed: the judge could not point at a dated evidence line. ${r.why}`.trim() }; // not a hit
-  if (when.slice(0, 7) > p.by) return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened on ${when}, after the ${p.by} deadline. ${r.why}` } : p;
-  return { ...p, status: 'hit', resolved_at: today, resolution: r.why };
+  const item = items.find((x) => x.id === r.evidence);
+  const unclear = { ...p, resolution: 'Not settled by the archived versions after the forecast.' };
+  if (r.outcome === 'unclear' || !item) return unclear;
+  const cited = `${item.at}: ${item.text.slice(0, 160)}`;
+  if (r.outcome === 'hit') {
+    if (item.at.slice(0, 7) <= p.by) return { ...p, status: 'hit', resolved_at: today, resolution: cited };
+    return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened after the ${p.by} deadline. ${cited}` } : unclear;
+  }
+  if (!due || item.at.slice(0, 7) > p.by) return unclear;
+  return { ...p, status: 'miss', resolved_at: today, resolution: `Not there by the deadline. Latest version checked, ${cited}` };
 }
 
 /** Mean squared error of the probabilities against outcomes (0 is perfect, 0.25 is always saying 50%). */
@@ -471,7 +493,7 @@ export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistor
   const judged = await resolve(judge, preds, histories, o.today);
   // Past the horizon, an open call is a miss only if the judge said so; otherwise it stays unresolved.
   const hits = judged.filter((p) => p.status === 'hit').length, misses = judged.filter((p) => p.status === 'miss').length;
-  return { cutoff, horizon: addMonths(cutoff, months), predictions: judged, skipped, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
+  return { cutoff, horizon: addMonths(cutoff, months), predictions: judged, skipped, scored: hits + misses, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
 }
 
 // ---------- 4. Ledger ----------

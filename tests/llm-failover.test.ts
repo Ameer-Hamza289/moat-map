@@ -31,7 +31,7 @@ describe('LLM failover', () => {
   });
 
   it('a 429 on one Groq model does not block another Groq model', async () => {
-    const { getLLM, fetchMock } = await llmWith(async (url) => url);
+    const { getLLM, fetchMock } = await llmWith(() => ok(''));
     fetchMock.mockImplementation(async (_url: string, init?: any) => (String(init?.body ?? '').includes('gpt-oss-120b') ? new Response('Rate limit reached: tokens per day (TPD)', { status: 429 }) : ok('from the other model')) as any);
     vi.stubEnv('OPENAI_API_KEY', '');
     const main = getLLM('main')!, judge = getLLM('judge')!;

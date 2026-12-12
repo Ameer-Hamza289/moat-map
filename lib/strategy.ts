@@ -933,7 +933,7 @@ export function renderTimeMachine(tm: TimeMachine, cite: (ids: (number | undefin
   const b = tm.backtest;
   if (b) {
     L.push(`### Backtest: forecasting from ${b.cutoff}`);
-    L.push(`The forecaster saw only pages archived on or before ${b.cutoff}, then a judge model checked each call against what the sites showed by ${b.horizon}. **${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear.**${b.brier != null ? ` Brier score ${b.brier} (lower is better; always guessing 50% scores ${b.baselineBrier}).` : ''}`);
+    L.push(`The forecaster saw only pages archived on or before ${b.cutoff}, then a judge model checked each call against what the sites showed by ${b.horizon}. **${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear.**${b.brier != null ? ` Brier score ${b.brier} over ${b.scored ?? b.hits + b.misses} scored calls (lower is better; always guessing 50% scores ${b.baselineBrier})${(b.scored ?? b.hits + b.misses) < 5 ? ', too few calls to judge the forecaster' : ''}.` : ''}`);
     if (b.skipped?.length) L.push(`_Not in the backtest: ${b.skipped.join('; ')}._`);
     if (b.predictions.length) L.push(`| Competitor | Prediction (made as of ${b.cutoff}) | By | Chance | Outcome |\n|---|---|---|---|---|\n${b.predictions
       .map((p) => `| ${cell(p.competitor)} | ${cell(p.claim)} ${cite(p.evidence)} | ${p.by} | ${Math.round(p.probability * 100)}% | ${p.status === 'open' ? 'unclear' : `**${p.status}**`}: ${cell(p.resolution ?? '')} |`).join('\n')}`);

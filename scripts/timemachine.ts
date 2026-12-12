@@ -58,7 +58,7 @@ async function main() {
     if (b) for (const p of b.predictions) console.log(`  ${(p.status === 'open' ? 'UNCLEAR' : p.status.toUpperCase()).padEnd(7)} ${p.competitor}: ${p.claim} by ${p.by} (${Math.round(p.probability * 100)}%) ${p.resolution ?? ''}`);
     if (b?.skipped?.length) console.log(`  Not in the backtest: ${b.skipped.join('; ')}`);
     if (b) console.log(`  models: ${[...new Set(b.predictions.map((p: any) => p.model))].join(', ')}`);
-    if (b) console.log(`  ${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear · Brier ${b.brier} (coin flip 0.25)`);
+    if (b) console.log(`  ${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear · Brier ${b.brier} over ${b.scored} scored (coin flip 0.25)`);
   }
   const cost = run.report();
   console.log(`\n${cost.credits} credits · ${cost.olostepCalls} Olostep calls · ${cost.llmCalls} LLM calls · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
