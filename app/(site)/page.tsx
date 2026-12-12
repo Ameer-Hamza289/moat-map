@@ -53,6 +53,12 @@ const FAQ = [
   ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time. If a step fails, Try again picks up where it stopped instead of starting over.'],
 ] as const;
 
+const FOOTER = [
+  ['Product', [['#how', 'How it works'], ['#output', 'What you get'], ['#sources', 'Sources'], ['#faq', 'FAQ']]],
+  ['App', [['/analyze', 'Analyze a business'], ['/login', 'Sign in']]],
+  ['Legal', [['/privacy', 'Privacy']]],
+] as const;
+
 export default function Landing() {
   return (
     <>
@@ -217,9 +223,33 @@ export default function Landing() {
         </Reveal>
       </section>
 
-      <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 px-5 pb-10 text-sm text-[#0A1F33]/55">
-        <span>Every claim links to the page it came from.</span>
-        <a href="/analyze" className="hover:text-[#0A1F33]">Find your gaps →</a>
+      <footer className="border-t border-[#0B3A5E]/10">
+        <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-5 py-14 sm:grid-cols-3 md:grid-cols-[1.6fr_1fr_1fr_1fr]">
+          <Reveal y={10} className="col-span-2 sm:col-span-3 md:col-span-1">
+            <a href="/" aria-label={APP_NAME} className="inline-block"><img src="/logo.png" alt="" className="h-8 w-auto" /></a>
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#0A1F33]/60">
+              Find where your rivals’ customers are unhappy, and what to build about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
+            </p>
+          </Reveal>
+          {FOOTER.map(([title, links], i) => (
+            <Reveal key={title} delay={0.06 * (i + 1)} y={10}>
+              <p className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>{title}</p>
+              <ul className="mt-4 space-y-2.5 text-sm">
+                {links.map(([href, text]) => (
+                  <li key={href}>
+                    <a href={href} className="group inline-flex items-center gap-1 text-[#0A1F33]/70 transition-colors hover:text-[#0A1F33] focus-visible:rounded focus-visible:ring-2 focus-visible:ring-[#1D9BF0] focus-visible:outline-none">
+                      {text}<ArrowRightIcon aria-hidden className="size-3 -translate-x-1 opacity-0 transition group-hover:translate-x-0 group-hover:opacity-100" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Reveal>
+          ))}
+        </div>
+        <div className={`${mono} mx-auto flex max-w-6xl flex-wrap justify-between gap-2 border-t border-[#0B3A5E]/8 px-5 py-6 text-[11px] text-[#0A1F33]/45`}>
+          <span>© {new Date().getFullYear()} {APP_NAME}</span>
+          <span>Every claim links to the page it came from.</span>
+        </div>
       </footer>
     </>
   );
