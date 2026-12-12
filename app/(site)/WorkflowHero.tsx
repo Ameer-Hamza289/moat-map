@@ -95,7 +95,7 @@ const STATIC_CSS = `
 .wf-pop,.wf-check,.wf-dot,.wf-bar{opacity:0}
 .wf-bar{transform-origin:left center}
 .wf-trace{stroke-dasharray:1;stroke-dashoffset:1}
-.wf-pk{position:absolute;left:0;top:0;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:9999px;opacity:0;offset-rotate:0deg}
+.wf-pk{position:absolute;left:0;top:0;/* offset-path centres the dot on the line: no margin */width:8px;height:8px;border-radius:9999px;opacity:0;offset-rotate:0deg}
 .wf-blue{background:#1D9BF0;box-shadow:0 0 0 3px rgba(29,155,240,.22),0 0 12px 2px rgba(29,155,240,.6)}
 .wf-amber{background:#F2A33A;box-shadow:0 0 0 3px rgba(242,163,58,.22),0 0 12px 2px rgba(242,163,58,.6)}
 @keyframes wf-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

@@ -57,7 +57,7 @@ export default function CrawlField() {
               <path d={d} pathLength={1} fill="none" stroke={COLOR[p.kind]} strokeWidth={1.5} strokeDasharray={1} style={{ strokeDashoffset: 1, animation: anim('cf-link', 'linear') }} />
             </svg>
             <span
-              className="cf-pk absolute top-0 left-0 -mt-1 -ml-1 size-2 rounded-full"
+              className="cf-pk absolute top-0 left-0 size-2 rounded-full"
               style={{ background: COLOR[p.kind], boxShadow: `0 0 0 3px ${TINT[p.kind]}, 0 0 12px 2px ${COLOR[p.kind]}`, offsetPath: `path("${d}")`, offsetRotate: '0deg', opacity: 0, animation: anim('cf-pk', 'linear') }}
             />
 
