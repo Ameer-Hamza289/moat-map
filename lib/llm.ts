@@ -59,8 +59,10 @@ const ALIASES: Record<string, ProviderName> = {
   openai: 'openai', 'openai-compatible': 'openai',
 };
 
-function hasKey(p: ProviderName): boolean {
-  const k = process.env[PROVIDERS[p].keyVar]?.trim() ?? '';
+type Env = Record<string, string | undefined>;
+
+function hasKey(p: ProviderName, env: Env = process.env): boolean {
+  const k = env[PROVIDERS[p].keyVar]?.trim() ?? '';
   if (!k || k.includes('...')) return false; // empty or the .env.example placeholder
   if (p === 'claude') return k.startsWith('sk-ant-') && k.length > 40;
   return k.length > 20;
@@ -71,16 +73,16 @@ function hasKey(p: ProviderName): boolean {
  * LLM_PROVIDER=groq|claude|openai|none forces one (AGENT_MODE=olostep also means none).
  * Otherwise: the first of groq, claude, openai that has a real key.
  */
-export function providerName(): ProviderName | null {
-  if (process.env.AGENT_MODE === 'olostep') return null;
-  const forced = (process.env.LLM_PROVIDER ?? (process.env.AGENT_MODE === 'claude' ? 'claude' : '')).trim().toLowerCase();
+export function providerName(env: Env = process.env): ProviderName | null {
+  if (env.AGENT_MODE === 'olostep') return null;
+  const forced = (env.LLM_PROVIDER ?? (env.AGENT_MODE === 'claude' ? 'claude' : '')).trim().toLowerCase();
   if (forced === 'none' || forced === 'olostep') return null;
   if (forced) {
     const p = ALIASES[forced];
     if (!p) throw new Error(`Unknown LLM_PROVIDER "${forced}". Use groq, claude, openai or none.`);
-    return hasKey(p) ? p : null;
+    return hasKey(p, env) ? p : null;
   }
-  return (['groq', 'claude', 'openai'] as ProviderName[]).find(hasKey) ?? null;
+  return (['groq', 'claude', 'openai'] as ProviderName[]).find((p) => hasKey(p, env)) ?? null;
 }
 
 // Worker models for small extraction steps. On Groq each model has its own tokens-per-minute budget,
