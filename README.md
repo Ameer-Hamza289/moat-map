@@ -26,6 +26,7 @@ The app also has two secondary modes:
 - [Architecture](docs/ARCHITECTURE.md): C4 and sequence diagrams, agent graph, contracts, cost model, reliability, [decision records](docs/adr/).
 - [Evaluation results](eval/results/latest.md): competitor precision, citation quality, judge scores, latency and cost on a golden set.
 - [Build plan](docs/PLAN.md): milestones, timeline, demo script, risks.
+- [Backlog](BACKLOG.md): deferred work with why, effort and credit cost.
 
 ## How Olostep is used
 
