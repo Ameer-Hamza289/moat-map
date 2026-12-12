@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest';
+import { sourceFor, rankIdeas, planFor, sectionsFor } from '../app/analyze/brief-data';
+
+const idea = (title: string, score: number) => ({ title, description: '', rationale: '', evidence: [], impact: 1, effort: 1, confidence: 1, score });
+const strat = (o: any = {}) => ({ competitors: [], changes: [], analysis: { summary: 's', ideas: [idea('a', 1)], feature_gaps: [], switching_opportunities: [], pricing_opportunities: [] }, ...o }) as any;
+
+describe('sourceFor', () => {
+  const list = ['https://www.g2.com/x', 'https://reddit.com/r/a'];
+  it('maps citation to url and host', () => {
+    expect(sourceFor(list, 2)).toEqual({ n: 2, url: 'https://reddit.com/r/a', host: 'reddit.com' });
+    expect(sourceFor(list, 1)?.host).toBe('g2.com');
+  });
+  it('null when out of range or not an integer', () => {
+    expect(sourceFor(list, 0)).toBeNull();
+    expect(sourceFor(list, 3)).toBeNull();
+    expect(sourceFor(list, 1.5)).toBeNull();
+  });
+  it('raw url as host when unparseable', () => {
+    expect(sourceFor(['nope'], 1)).toEqual({ n: 1, url: 'nope', host: 'nope' });
+  });
+});
+
+describe('rankIdeas', () => {
+  it('sorts by score desc without mutating', () => {
+    const ideas = [idea('x', 0.51), idea('y', 0.92), idea('z', 0.74)];
+    expect(rankIdeas(ideas).map(i => i.title)).toEqual(['y', 'z', 'x']);
+    expect(ideas[0].title).toBe('x');
+  });
+});
+
+describe('planFor', () => {
+  const plans = [{ idea: 'same-day support on the team plan' }] as any;
+  it('matches loosely', () => expect(planFor(plans, idea('Same-day support', 1))).toBe(plans[0]));
+  it('null for unrelated', () => expect(planFor(plans, idea('Dark mode', 1))).toBeNull());
+});
+
+describe('sectionsFor', () => {
+  it('drops empty sections', () => {
+    expect(sectionsFor(strat(), 0).map(s => s.id)).toEqual(['summary', 'ideas']);
+  });
+  it('includes market, competitors, changes, sources when present', () => {
+    const s = strat({ competitors: [{}], changes: ['c'], analysis: { summary: '', ideas: [], feature_gaps: [], switching_opportunities: [], pricing_opportunities: [{}] } });
+    expect(sectionsFor(s, 2)).toEqual([
+      { id: 'market', label: 'Market' }, { id: 'competitors', label: 'Competitors' },
+      { id: 'changes', label: 'Changes' }, { id: 'sources', label: 'Sources' },
+    ]);
+  });
+});
