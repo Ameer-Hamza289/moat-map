@@ -4,7 +4,7 @@
 //   tools again to fill gaps; with no LLM key, Olostep Answers writes it instead.
 import type { AgentEvent } from './agent';
 import { runAgent } from './agent';
-import { getLLM, providerLabel } from './llm';
+import { getLLM } from './llm';
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
 import { critique } from './critic';
 import { COMPANY_SYSTEM_PROMPT, COMPANY_MAX_CREDITS } from './config';
@@ -100,7 +100,7 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
 
   yield {
     type: 'text',
-    text: `Plan: find the official site, read its key pages and recent news with Olostep, then ${llm ? `${providerLabel(llm.provider)} writes` : 'Olostep Answers writes'} a cited report.`,
+    text: 'Plan: find the official site, read its key pages and recent news, then write a cited report.',
   };
 
   // 1. Resolve the official website.

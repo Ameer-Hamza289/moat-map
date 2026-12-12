@@ -3,7 +3,7 @@
 // ============================================================
 
 export const APP_NAME = 'Startup Strategy Agent';
-export const APP_TAGLINE = 'Give it your startup’s URL. It finds your competitors, studies them and what customers complain about, and hands back a cited gap report, ranked ideas and implementation plans. All web research by Olostep.';
+export const APP_TAGLINE = 'Give it your startup’s URL. It finds your competitors, studies them and what customers complain about, and hands back a cited gap report, ranked ideas and implementation plans.';
 
 // One-click demo startups for the strategy agent.
 export const EXAMPLE_STARTUPS = ['cal.com', 'posthog.com', 'plausible.io'];

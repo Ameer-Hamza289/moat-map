@@ -102,13 +102,14 @@ describe('deriveRun', () => {
 describe('RunView', () => {
   const props = (o: object = {}) => ({
     view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
-    sources: 9, input: 'cal.com', done: false, collapsed: false, onToggle() {}, ...o,
+    sources: 9, done: false, collapsed: false, onToggle() {}, ...o,
   });
   it('renders stages, actors, calls and the meter mid-run', () => {
     const html = renderToString(createElement(RunView, props()));
     for (const l of ['Read your site', 'Find your competitors', 'Research each competitor', 'Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).toContain(l);
     for (const t of ['Web', 'Analysis', '>Read<', 'of 250 credits']) expect(html).toContain(t);
-    expect(html).toContain('aria-label="Who is working right now"');
+    expect(html).toContain('role="status"'); // one-line status instead of the relay strip
+    expect(html).not.toContain('Who is working right now');
   });
   it('collapses to one summary line when done', () => {
     const html = renderToString(createElement(RunView, props({
@@ -129,7 +130,7 @@ describe('RunView', () => {
 
 describe('no vendor names on screen', () => {
   const vendor = /Olostep|LLM|Groq|\/v1\//;
-  const base = { running: true, elapsedMs: 1000, credits: 5, sources: 2, input: 'cal.com', done: false, collapsed: false, onToggle() {} };
+  const base = { running: true, elapsedMs: 1000, credits: 5, sources: 2, done: false, collapsed: false, onToggle() {} };
   it('RunView mid-run and done render no vendor words', () => {
     const noisy: Step[] = [
       ...mid,

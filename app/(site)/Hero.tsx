@@ -88,7 +88,7 @@ export default function Hero() {
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           <p className={`hero-rise ${mono} mb-5 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
             <span className="relative flex size-1.5"><span className="absolute inset-0 animate-ping rounded-full bg-[#1D9BF0] opacity-60 motion-reduce:hidden" /><span className="size-1.5 rounded-full bg-[#1D9BF0]" /></span>
-            Live web research · powered by Olostep
+            Live web research · every claim cited
           </p>
 
           <h1 className={`${display} text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>

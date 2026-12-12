@@ -39,14 +39,14 @@ const PAGE_CSS = `
 #faq details[open]::details-content{block-size:auto}
 @media (prefers-reduced-motion: reduce){.ba-jitter{animation:none}#faq details::details-content{transition:none}}`;
 
-const OLOSTEP = ['Maps', 'Scrapes', 'Searches', 'Answers', 'llm_extract'];
+const STEPS = ['Site map', 'Page reads', 'Web search', 'Forums and reviews', 'Cited answers'];
 
 
 
 
 const FAQ = [
-  ['What does Olostep do here?', 'All the web work. Maps lists your pages, Scrapes reads them, Answers finds your competitors, and Searches pulls forum and review threads with their text. The language model only reads what Olostep returns and writes the brief.'],
-  ['How much does a run cost?', 'About 120 Olostep credits for a full strategy run, with a hard cap of 250. The app shows the running total as it works.'],
+  ['How does it work?', 'It maps your site and reads your key pages, finds your closest competitors, and pulls forum and review threads with their full text. The brief is written only from those pages, so every claim links to its source.'],
+  ['How much does a run cost?', 'About 120 credits for a full strategy run, with a hard cap of 250. The app shows the running total as it works.'],
   ['What data does it read?', 'Public pages only: your site, your competitors’ sites, and public forum and review pages. No logins, no private data.'],
   ['Is anything saved?', 'The last run for each site is kept on the server, so the next run can show what changed: new launches, price moves and new complaints.'],
   ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time.'],
@@ -63,8 +63,8 @@ export default function Landing() {
       <section aria-label="What powers a run" className="border-y border-[#0B3A5E]/8 bg-white/60">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-6 md:flex-row md:items-center md:justify-between">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[#0A1F33]/60">
-            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>Web data by Olostep</span>
-            {OLOSTEP.map((o) => (
+            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>Live web research</span>
+            {STEPS.map((o) => (
               <span key={o} className={`${mono} rounded-md bg-[#EAF6FE] px-2 py-0.5 text-xs text-[#0B6DB7]`}>{o}</span>
             ))}
           </p>
@@ -217,7 +217,7 @@ export default function Landing() {
       </section>
 
       <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 px-5 pb-10 text-sm text-[#0A1F33]/55">
-        <span>Web data by Olostep (searches, maps, scrapes, Answers, llm_extract).</span>
+        <span>Every claim links to the page it came from.</span>
         <a href="/analyze" className="hover:text-[#0A1F33]">Open the app →</a>
       </footer>
     </>

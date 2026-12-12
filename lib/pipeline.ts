@@ -16,7 +16,7 @@ export async function* runPipeline(goal: string): AsyncGenerator<AgentEvent> {
 
   yield {
     type: 'text',
-    text: `Plan: search the web, pull the relevant facts from the top ${EXTRACT_PAGES} pages, then ask Olostep Answers to write a cited answer.`,
+    text: `Plan: search the web, pull the relevant facts from the top ${EXTRACT_PAGES} pages, then write a cited answer.`,
   };
 
   // 1. Search (links only: we extract from the best pages next, so skip the bulk scrape).

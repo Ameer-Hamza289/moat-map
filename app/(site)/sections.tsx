@@ -137,17 +137,17 @@ export function BeforeAfter() {
   );
 }
 
-/* ───────────── How it works: the Olostep calls of one run, streamed ───────────── */
+/* ───────────── How it works: the web calls of one run, streamed ───────────── */
 
 // [endpoint, target, result, seconds]; the last line is the finished brief.
 const LOG = [
-  ['POST /v1/maps', 'cal.com', '12 pages', '0.8s'],
-  ['POST /v1/scrapes', 'cal.com/pricing', 'pricing read', '1.1s'],
-  ['POST /v1/answers', '“closest competitors to cal.com”', '3 rivals', '4.2s'],
-  ['POST /v1/scrapes', 'rival-b.com/pricing', '$15/seat', '1.3s'],
-  ['POST /v1/searches', 'rival-b support slow · reddit', '9 threads', '2.0s'],
-  ['POST /v1/searches', 'rival-b reviews · g2', '14 reviews', '1.8s'],
-  ['POST /v1/scrapes', 'news.ycombinator.com/item?id=…', 'launch found', '0.9s'],
+  ['Map site', 'cal.com', '12 pages', '0.8s'],
+  ['Read pages', 'cal.com/pricing', 'pricing read', '1.1s'],
+  ['Ask', '“closest competitors to cal.com”', '3 rivals', '4.2s'],
+  ['Read pages', 'rival-b.com/pricing', '$15/seat', '1.3s'],
+  ['Search the web', 'rival-b support slow · reddit', '9 threads', '2.0s'],
+  ['Search the web', 'rival-b reviews · g2', '14 reviews', '1.8s'],
+  ['Read pages', 'news.ycombinator.com/item?id=…', 'launch found', '0.9s'],
 ] as const;
 
 export function RunLog() {
@@ -183,7 +183,7 @@ export function RunLog() {
       >
         <span className="font-semibold text-[#0A1F33]">✓ cited brief ready</span>
         <span className="text-[#0A1F33]/50">3 ideas · 14 sources · 118 credits · 2m 41s</span>
-        <span className="text-[#0A1F33]/40">ranking by your LLM, from the cited data only</span>
+        <span className="text-[#0A1F33]/40">ranked from the cited data only</span>
       </motion.p>
     </div>
   );

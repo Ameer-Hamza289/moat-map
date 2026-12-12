@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
+import { ArrowRightIcon, CheckIcon, CopyIcon, DownloadIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import type { StrategyFinal } from '@/lib/strategy';
 import Brief from './analyze/Brief';
@@ -36,7 +36,7 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 const field = `w-full rounded-lg border ${rule} bg-white px-3 py-2 text-sm outline-none focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/12`;
 const inkBtn = `rounded-xl bg-[#0A1F33] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A1F33]/90 disabled:opacity-40 ${focus}`;
 
-export default function ResearchApp({ examples, compareExamples, strategyExamples, hasLlm, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; hasLlm: boolean; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
+export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { hasLlm: boolean; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
   const [company, setCompany] = useState('');
   const [mode, setMode] = useState<Mode>(initialMode ?? 'strategy');
   const [companyB, setCompanyB] = useState('');
@@ -190,10 +190,6 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     run(l.a, l.b, l.mode);
   }
 
-  const tryList: { label: string; go: () => void }[] =
-    mode === 'compare'
-      ? compareExamples.map(([x, y]) => ({ label: `${x} vs ${y}`, go: () => { setCompany(x); setCompanyB(y); run(x, y); } }))
-      : (mode === 'strategy' ? strategyExamples : examples).map((ex) => ({ label: ex, go: () => run(ex) }));
   const canSubmit = !!company.trim() && (mode !== 'compare' || !!companyB.trim());
   const input = `w-full bg-transparent px-5 pt-[18px] pb-1.5 text-[18px] outline-none placeholder:text-[#0A1F33]/35`;
 
@@ -223,28 +219,19 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
               ))}
             </div>
             {running ? (
-              <button type="button" onClick={() => abortRef.current?.abort()} className={`rounded-xl border ${rule} bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3F9FE] ${focus}`}>■ Stop</button>
+              <button type="button" onClick={() => abortRef.current?.abort()} className={`rounded-xl border ${rule} bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3F9FE] ${focus} inline-flex items-center gap-2`}><SquareIcon className="size-3 fill-current" />Stop</button>
             ) : (
-              <button type="submit" disabled={!canSubmit} className={inkBtn}>{submitLabel} →</button>
+              <button type="submit" disabled={!canSubmit} className={`${inkBtn} inline-flex items-center gap-2`}>{submitLabel}<ArrowRightIcon className="size-4" /></button>
             )}
           </div>
         </form>
-        <div className={`mt-3 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-[13px] ${muted}`}>
-          Try
-          {tryList.map((t) => (
-            <button
-              key={t.label} type="button" onClick={t.go} disabled={running}
-              className={`${mono} rounded-sm text-[12.5px] text-[#0B3A5E] underline decoration-[#BFE3FA] underline-offset-[3px] hover:decoration-[#1D9BF0] disabled:opacity-50 ${focus}`}
-            >{t.label}</button>
-          ))}
-        </div>
-        <p className={`mt-2.5 text-xs ${muted}`}>{ESTIMATE[mode]}</p>
+        <p className={`mt-3 text-xs ${muted}`}>{ESTIMATE[mode]}</p>
       </div>
 
       {(running || steps.length > 0) && (
         <RunView
           view={view} running={running} elapsedMs={elapsedMs} credits={credits} finalCost={finalCost}
-          sources={seen} input={lastRun.current ? [lastRun.current.a, lastRun.current.b].filter(Boolean).join(' vs ') : company} done={!!final} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+          sources={seen} done={!!final} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
         />
       )}
 

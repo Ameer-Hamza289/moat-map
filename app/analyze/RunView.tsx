@@ -1,5 +1,6 @@
 'use client';
-// Live run view: the Analysis ⇄ Web relay (no vendor names on screen), stages with their calls, and a credit meter.
+// Live run view: a one-line status, stages with their calls, and a credit meter. No vendor names on screen.
+import { CheckIcon, XIcon } from 'lucide-react';
 import type { CallView, RunView as View, StageView } from './run-view';
 import { duration } from './Brief';
 
@@ -11,35 +12,18 @@ const focus = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2
 
 // Keyframes live here so the component stays self-contained; reduced motion turns them all off.
 const CSS = `
-@keyframes rv-ride { from { left: 0 } to { left: calc(100% - 10px) } }
 @keyframes rv-spin { to { transform: rotate(360deg) } }
 @keyframes rv-sh { from { background-position: 100% 0 } to { background-position: -100% 0 } }
-.rv-ride::after { content: ''; position: absolute; top: -4px; width: 10px; height: 10px; border-radius: 50%; background: #1D9BF0; animation: rv-ride 1.6s linear infinite; }
-.rv-ride.rv-back::after { animation-direction: reverse; }
 .rv-spin { animation: rv-spin .9s linear infinite; }
 .rv-sh { background: linear-gradient(90deg, rgba(10,31,51,.55) 30%, #0A1F33 50%, rgba(10,31,51,.55) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rv-sh 1.8s linear infinite; }
 .rv-sum { list-style: none; } .rv-sum::-webkit-details-marker { display: none; }
-@media (prefers-reduced-motion: reduce) { .rv-ride::after { animation: none; display: none; } .rv-spin, .rv-sh { animation: none; } .rv-sh { color: rgba(10,31,51,.55); background: none; } }
+@media (prefers-reduced-motion: reduce) { .rv-spin, .rv-sh { animation: none; } .rv-sh { color: rgba(10,31,51,.55); background: none; } }
 `;
 
 const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 function Shim({ children }: { children: string }) {
   return <span className="rv-sh">{children}</span>;
-}
-
-function Node({ ic, title, sub, on }: { ic: string; title: string; sub: string; on: boolean }) {
-  return (
-    <div className="max-w-[88px] min-w-0 flex-1 text-center">
-      <div className={`mx-auto mb-1.5 grid size-10 place-items-center rounded-xl border bg-white text-[13px] font-semibold ${mono} ${on ? 'border-[#1D9BF0] text-[#1D9BF0] shadow-[0_0_0_4px_rgba(29,155,240,.15)]' : rule}`}>{ic}</div>
-      <b className="block truncate text-[13px]">{title}</b>
-      <span className={`block truncate text-[11px] ${mono} ${muted}`}>{sub}</span>
-    </div>
-  );
-}
-
-function Edge({ on, back }: { on: boolean; back?: boolean }) {
-  return <div className={`relative mx-1 mb-[26px] h-0.5 min-w-3 flex-1 sm:mx-1.5 ${on ? `rv-ride bg-gradient-to-r from-[#BFE3FA] to-[#1D9BF0] ${back ? 'rv-back' : ''}` : 'bg-[#0B3A5E]/10'}`} />;
 }
 
 function Chip({ actor }: { actor: string }) {
@@ -52,9 +36,9 @@ function Chip({ actor }: { actor: string }) {
 
 function StatusIcon({ status }: { status: StageView['status'] }) {
   const base = 'grid size-[18px] place-items-center rounded-full text-[11px]';
-  if (status === 'done') return <span role="img" aria-label="done" className={`${base} bg-[#1D9BF0] text-white`}>✓</span>;
+  if (status === 'done') return <span role="img" aria-label="done" className={`${base} bg-[#1D9BF0] text-white`}><CheckIcon className="size-3" strokeWidth={3} /></span>;
   if (status === 'working') return <span role="img" aria-label="working" className={`${base} rv-spin border-2 border-[#1D9BF0] border-t-transparent`} />;
-  if (status === 'failed') return <span role="img" aria-label="failed" className={`${base} bg-[#F2A33A] text-white`}>✕</span>;
+  if (status === 'failed') return <span role="img" aria-label="failed" className={`${base} bg-[#F2A33A] text-white`}><XIcon className="size-3" strokeWidth={3} /></span>;
   if (status === 'stopped') return <span role="img" aria-label="stopped" className="mx-[3px] size-3 rounded-[2px] bg-[#0A1F33]/40" />;
   return <span role="img" aria-label="waiting" className={`${base} border-[1.5px] border-dashed border-[#0B3A5E]/30`} />;
 }
@@ -68,8 +52,8 @@ function endpoint(c: CallView) {
 function Result({ c }: { c: CallView }) {
   if (c.status === 'working') return <Shim>working…</Shim>;
   if (c.status === 'stopped') return <span className={muted}>stopped</span>;
-  if (c.status === 'failed') return <span className="text-[#b4441c]">✕ {c.summary}</span>;
-  return <span><span className="text-[#1D9BF0]">✓</span> {c.summary}</span>;
+  if (c.status === 'failed') return <span className="text-[#b4441c]"><XIcon aria-label="failed" className="mr-1 inline size-3 align-[-1px]" />{c.summary}</span>;
+  return <span><CheckIcon aria-label="done" className="mr-1 inline size-3 align-[-1px] text-[#1D9BF0]" />{c.summary}</span>;
 }
 
 function Call({ c }: { c: CallView }) {
@@ -126,17 +110,16 @@ function Stage({ s }: { s: StageView }) {
   );
 }
 
-export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, input, done, collapsed, onToggle }: {
+export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, done, collapsed, onToggle }: {
   view: View; running: boolean; elapsedMs: number; credits: number;
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
-  sources: number; input: string; done: boolean; collapsed: boolean; onToggle: () => void;
+  sources: number; done: boolean; collapsed: boolean; onToggle: () => void;
 }) {
   const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
   const olostep = finalCost?.olostepCalls ?? view.olostepCalls;
   const llm = finalCost?.llmCalls ?? view.llmCalls;
   const ms = finalCost?.ms ?? elapsedMs;
-  const active = running ? view.active : null;
   const folded = done && collapsed; // finished and folded: compact meter, no tall side column
   const [who, what] = view.caption ? [view.caption.split(' · ')[0], view.caption.slice(view.caption.indexOf(' · ') + 3)] : ['', ''];
   const cap = view.creditCap;
@@ -151,17 +134,8 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
     <section className={`grid gap-6 ${folded ? '' : 'lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-12'}`}>
       <style>{CSS}</style>
       <div className="min-w-0">
-        <div role="group" aria-label="Who is working right now" className={`flex items-center border-b ${rule} pt-[18px] pb-[22px]`}>
-          <Node ic="you" title="Your input" sub={input} on={false} />
-          <Edge on={false} />
-          <Node ic="✳" title="Analysis" sub="plans · writes" on={active === 'llm'} />
-          <Edge on={active !== null} back={active === 'llm'} />
-          <Node ic="◎" title="Web" sub="reads pages" on={active === 'olostep'} />
-          <Edge on={false} />
-          <Node ic="¶" title="Brief" sub="cited" on={done} />
-        </div>
         {running && (
-          <p className={`truncate pt-2.5 text-[13px] ${muted}`} title={view.caption ?? undefined}>
+          <p role="status" className={`truncate border-b ${rule} pb-3 text-[13px] ${muted}`} title={view.caption ?? undefined}>
             {view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}
           </p>
         )}

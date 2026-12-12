@@ -838,19 +838,13 @@ function renderReport(x: {
 
   if (x.cost) {
     const c = x.cost;
-    const tok = (n: number) => n.toLocaleString('en-US');
     L.push(`## Run cost`);
-    L.push(
-      `${c.credits} Olostep credits (cap ${c.creditCap}; ${c.cachedCalls} of ${c.olostepCalls} calls served from cache) · ` +
-        `${c.llmCalls} LLM calls, ${tok(c.inTokens)} in / ${tok(c.outTokens)} out tokens · ${(c.ms / 1000).toFixed(0)} s · ` +
-        `about $${c.usd.total.toFixed(3)} at list prices`,
-    );
-    L.push(['| Step | Credits | LLM tokens (in / out) | USD |', '|---|---|---|---|', ...c.byStep.map((s) => `| ${s.step} | ${s.credits} | ${tok(s.inTokens)} / ${tok(s.outTokens)} | ${s.usd.toFixed(4)} |`)].join('\n'));
+    L.push(`${c.credits} credits (cap ${c.creditCap}) · ${c.olostepCalls} web calls · ${c.llmCalls} analysis steps · ${(c.ms / 1000).toFixed(0)} s`);
   }
 
   L.push(`## Sources`);
   L.push(x.sources.map((s) => `${s.n}. [${s.title.replace(/[[\]]/g, '')}](${s.url})`).join('\n'));
-  L.push(`_Web research by Olostep. Analysis by ${x.writer}. Every gap, opportunity and idea cites the sources above; uncited ones are dropped._`);
+  L.push(`_Every gap, opportunity and idea cites the sources above; uncited ones are dropped._`);
   return L.join('\n\n');
 }
 

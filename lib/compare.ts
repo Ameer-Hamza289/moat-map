@@ -1,7 +1,7 @@
 // Compare two companies: research both (Olostep gathering + writer each), then write a side-by-side comparison.
 import type { AgentEvent } from './agent';
 import { researchCompany, cachedReport, type CompanyMeta } from './company';
-import { getLLM, providerLabel } from './llm';
+import { getLLM } from './llm';
 import { olo, parseJsonContent, CREDITS, MOCK } from './olostep';
 import { normalizeCitations } from './critic';
 
@@ -74,7 +74,7 @@ export async function* compareCompanies(a: string, b: string): AsyncGenerator<Ag
       cost = CREDITS.answer;
     }
     credits += cost;
-    yield { type: 'tool_result', id: 'compare', name: 'compare', summary: `Comparison written by ${llm ? providerLabel(llm.provider) : 'Olostep Answers'}`, credits: cost, ok: !!text };
+    yield { type: 'tool_result', id: 'compare', name: 'compare', summary: 'Comparison written', credits: cost, ok: !!text };
     const body = `# ${A.company} vs ${B.company}\n\n${normalizeCitations(text).trim() || '_Comparison could not be written._'}\n\n_[A n] and [B n] refer to the Sources list in each company's report (tabs above)._`;
     yield { type: 'final', text: body, sources: [...new Set([...A.sources, ...B.sources])], credits, steps, reports };
   } catch (e: any) {

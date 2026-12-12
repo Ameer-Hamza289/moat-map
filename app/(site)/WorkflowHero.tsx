@@ -52,11 +52,11 @@ const NODES: { id: Id; title: string; sub: string; icon: LucideIcon; on: number;
   { id: 'n4', title: 'Rank and plan', sub: 'Impact vs effort', icon: TargetIcon, on: 8.1, off: 9.3 },
 ];
 const TIPS: Record<Id | 'brief', string> = {
-  n1: 'Olostep Maps lists your pages, then Scrapes reads your home, pricing and product pages.',
-  n2: 'Olostep Answers names your closest competitors, with the sources it used.',
-  n3: 'Olostep Searches pull forum and review threads about you and them, page text included.',
-  n4: 'Your model scores ideas by impact × confidence ÷ effort and plans the top three.',
-  brief: 'Every idea cites the pages Olostep read. Anything uncited is dropped.',
+  n1: 'Maps your site, then reads your home, pricing and product pages.',
+  n2: 'Names your closest competitors, with the sources it used.',
+  n3: 'Pulls forum and review threads about you and them, page text included.',
+  n4: 'Scores ideas by impact × confidence ÷ effort and plans the top three.',
+  brief: 'Every idea cites the pages the agent read. Anything uncited is dropped.',
 };
 const RIVALS = ['Rival A', 'Rival B', 'Rival C'];
 const BRIEF_ROWS = [['Flat team pricing', 3], ['Same-day support', 5], ['Calendar sync', 8]] as const;

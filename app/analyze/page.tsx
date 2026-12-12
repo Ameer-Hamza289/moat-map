@@ -1,4 +1,4 @@
-import { APP_NAME, EXAMPLE_COMPANIES, EXAMPLE_COMPARISONS, EXAMPLE_STARTUPS } from '@/lib/config';
+import { APP_NAME } from '@/lib/config';
 import { getLLM } from '@/lib/llm';
 import { getSession } from '@/lib/auth';
 import ResearchApp from '../ResearchApp';
@@ -23,11 +23,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
           ) : <span />}
         </div>
         <h1 className="mt-11 font-[family-name:var(--font-display)] text-4xl leading-[1.05] font-bold tracking-tight sm:text-[40px]">
-          Who&apos;s eating your <em className="text-[#1D9BF0] not-italic">lunch</em>?
+          Competitive strategy, researched for you.
         </h1>
         <p className="mt-2.5 max-w-[560px] text-[#0A1F33]/55">Give it your startup&apos;s site. The agent plans the research, reads the live web, and turns it into a cited brief.</p>
       </header>
-      <ResearchApp examples={EXAMPLE_COMPANIES} compareExamples={EXAMPLE_COMPARISONS} strategyExamples={EXAMPLE_STARTUPS} hasLlm={!!llm} initialStartup={startup} initialMode={mode === 'one' ? 'one' : 'strategy'} />
+      <ResearchApp hasLlm={!!llm} initialStartup={startup} initialMode={mode === 'one' ? 'one' : 'strategy'} />
       <footer className="mt-10 font-[family-name:var(--font-mono)] text-xs text-[#0A1F33]/55">
         Every claim links to its source.
       </footer>
