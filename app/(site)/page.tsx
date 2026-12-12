@@ -88,12 +88,11 @@ export default function LandingDraft() {
           </div>
 
           {/* One run, start to finish */}
-          <div className="mt-12 rounded-3xl border border-[#0B3A5E]/10 bg-white/70 p-4 shadow-[0_30px_60px_-30px_rgba(11,58,94,0.35)] backdrop-blur sm:p-8">
-            <div className="mb-4 flex items-center justify-between">
-              <span className={`${mono} text-xs text-[#0A1F33]/60`}>one run · live pipeline</span>
-              <span className="rounded-full bg-[#F2A33A]/15 px-2 py-0.5 text-[11px] font-medium text-[#8A5A0B]">Illustrative loop</span>
-            </div>
+          <div className="mt-16 sm:mt-20">
             <WorkflowHero />
+            <p className={`${mono} mt-8 text-center text-[11px] text-[#0A1F33]/45`}>
+              One run, start to finish · illustrative loop with sample data
+            </p>
           </div>
         </div>
       </section>
