@@ -52,3 +52,11 @@ export function buildFollowUpGoal(turns: Turn[], question: string, max = 4000): 
   for (const cap of [300, 100, 0]) if (ctx.length > budget) ctx = build(0, cap);
   return question + HEAD + ctx.slice(0, budget);
 }
+
+/** A calm message for a rejected request; the raw status and body stay off screen. */
+export function httpError(status: number, kind: TurnKind): string {
+  if (status === 400) return kind === 'followup' ? 'Please shorten your question.' : 'Please enter a website or company name.';
+  if (status === 401 || status === 403) return 'Your session expired. Sign in again.';
+  if (status === 429) return 'Too many requests. Wait a moment and try again.';
+  return 'Something went wrong on our side. Try again.';
+}

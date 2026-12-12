@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildFollowUpGoal, subjectOf, type Turn } from '../app/analyze/chat';
+import { buildFollowUpGoal, httpError, subjectOf, type Turn } from '../app/analyze/chat';
 import { rankIdeas } from '../app/analyze/brief-data';
 import fixture from './fixtures/strategy-final.json';
 
@@ -115,5 +115,16 @@ describe('count', () => {
     expect(count(2, 'step')).toBe('2 steps');
     expect(count(0, 'x')).toBe('');
     expect(count(0, 'credit', true)).toBe('0 credits');
+  });
+});
+
+describe('httpError', () => {
+  it('maps statuses to calm messages, never the raw body', () => {
+    expect(httpError(400, 'strategy')).toBe('Please enter a website or company name.');
+    expect(httpError(400, 'followup')).toBe('Please shorten your question.');
+    expect(httpError(401, 'one')).toBe('Your session expired. Sign in again.');
+    expect(httpError(403, 'followup')).toBe('Your session expired. Sign in again.');
+    expect(httpError(429, 'compare')).toBe('Too many requests. Wait a moment and try again.');
+    expect(httpError(500, 'one')).toBe('Something went wrong on our side. Try again.');
   });
 });

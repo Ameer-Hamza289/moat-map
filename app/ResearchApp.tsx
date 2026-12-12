@@ -4,7 +4,7 @@ import { ArrowRightIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import { publicError } from './analyze/run-view';
-import { buildFollowUpGoal, subjectOf, type Turn, type TurnKind } from './analyze/chat';
+import { buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
@@ -125,7 +125,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
     abortRef.current = ac;
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
-      if (!res.ok || !res.body) throw new Error(`Request failed: ${res.status} ${await res.text()}`);
+      if (!res.ok || !res.body) { patch(t.id, (x) => ({ ...x, error: httpError(res.status, t.kind) })); return; }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
@@ -253,13 +253,13 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
       </div>
       <div>
         <form onSubmit={(ev) => { ev.preventDefault(); send(company, companyB); }} className={box}>
-          <input value={company} onChange={(ev) => setCompany(ev.target.value)} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} autoFocus className={input} />
+          <input value={company} onChange={(ev) => setCompany(ev.target.value)} maxLength={200} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} autoFocus className={input} />
           {mode === 'compare' && (
             <>
               <div className="flex items-center gap-3 px-5 pt-1">
                 <span className="h-px flex-1 bg-[#0B3A5E]/10" /><span className={`${mono} text-xs ${muted}`}>vs</span><span className="h-px flex-1 bg-[#0B3A5E]/10" />
               </div>
-              <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" aria-label="Second company" className={input} />
+              <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} maxLength={200} placeholder="Second company, e.g. Jira" aria-label="Second company" className={input} />
             </>
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pr-2.5 pb-2.5 pl-3">
