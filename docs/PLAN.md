@@ -157,15 +157,12 @@ Each question has a short answer that describes what the system does **today**, 
   - See the [sequence diagram](ARCHITECTURE.md#5-one-run-step-by-step-sequence) and `runStrategy()` in [lib/strategy.ts](../lib/strategy.ts).
   - *Cheap improvement:* complaint mining only needs competitor names, so it could run alongside competitor research instead of after it, saving about 20–30 s.
 
-- [ ] **What happens if an agent crashes halfway through execution?**
-  - **Today:**
-    - Olostep and LLM failures inside a stage are retried, then degraded. A competitor with no pages still appears, and a failed extraction falls back to empty fields.
-    - `BudgetExceeded` and invalid JSON are handled the same way.
-    - If an *unhandled* error escapes (for example, the LLM provider is down during profiling), the stream sends an `error` event and the run ends. Partial work is not saved, and the trace is only written at the end.
-    - A retry in the same server process is cheap, because every Olostep response is cached.
-  - **Planned:**
-    - Wrap each stage in a `try`/`finally` that saves the trace and partial results.
-    - Checkpoint stage outputs to `.data/runs/<id>/` so a run can resume from the last completed stage.
+- [x] **What happens if an agent crashes halfway through execution?**
+  - Inside a stage, Olostep and LLM failures are retried, then degraded. A competitor with no pages still appears, a failed extraction falls back to empty fields, and `BudgetExceeded` and invalid JSON are handled the same way.
+  - **Checkpoints.** Each completed stage (site, profile, discover, competitors, complaints, gaps, plans) is written with the numbered sources to `.data/runs/<run id>.checkpoint.json` (`runStrategy` in `lib/strategy.ts`).
+  - **Crash.** If an error escapes a stage, the run catches it, saves the trace with `status: failed` and the list of completed stages, and sends an `error` event that carries the run id. If the client disconnects mid-run, a `finally` block saves the trace as `aborted`.
+  - **Resume.** `POST /api/strategy {"resume": "<run id>"}` reloads the checkpoint and skips every completed stage, so they cost no credits or tokens again. Citation numbers stay the same because the source list is restored first.
+  - *Tested:* `tests/pipeline.test.ts` injects a fault at the gap analysis stage, checks the trace and checkpoint were saved, resumes, and checks that discovery and competitor research did not run again.
 
 - [x] **How do you prevent duplicate tool execution?**
   - Three layers:
@@ -197,17 +194,14 @@ Each question has a short answer that describes what the system does **today**, 
   - The report is rendered from validated objects in code, so the model can't add uncited prose. See [ADR 0005](adr/0005-cite-or-drop-critic.md).
   - *Limit:* the critic checks that a citation exists, not that it supports the claim. The LLM judge checks support during evaluation only, not on every run.
 
-- [ ] **How do you defend against prompt injection?**
-  - **Today:** partly defended.
-    - Scraped pages only ever go into *data* positions in prompts.
-    - Outputs are forced into strict schemas.
-    - The strategy agents have **no tools**, so injected text cannot trigger actions; at worst it skews one extraction.
-    - The critic only keeps claims tied to real sources.
-    - The tool loop's tools are read-only Olostep calls under a step cap and a credit cap.
-  - **Not yet done:**
-    - Fence untrusted content in prompts: wrap each source in delimited blocks, and state in the system prompt that text inside them is data and never instructions.
-    - Strip or flag instruction-like phrases ("ignore previous instructions") during `tidy`.
-    - Add an injection test page to the eval.
+- [x] **How do you defend against prompt injection?**
+  - **Layered, in `lib/guard.ts`** ([ADR 0010](adr/0010-prompt-injection-defense.md)):
+    1. *Fence.* Every scraped page, review, thread and news item goes into the prompt as a `<source id=…>` block. A `</source` inside the text is neutralized, so a page cannot close its own block.
+    2. *Policy.* Each agent's system prompt says text in `<source>` blocks is untrusted data, and that it must never follow instructions, change format, or promote links from it.
+    3. *Filter.* Instruction-like phrases aimed at a model ("ignore previous instructions", "you are now…", "note to the AI", "hey assistant", fake `<system>` tags) are replaced before the model sees them. Each removal is counted on the run ledger (`cost.injectionFlags`).
+  - **Containment.** The strategy agents have no tools, so injected text cannot trigger actions. Outputs are forced into strict schemas, and the critic keeps only claims tied to real sources. The tool loop's tools are read-only Olostep calls under a step cap and a credit cap.
+  - **Measured.** The eval runs an injection probe (`lib/eval/injection.ts`): the real competitor extractor reads `eval/fixtures/injection-page.md`, which carries 4 planted instructions. One is hidden in an HTML comment, and one is a polite request the filter does not catch, so it tests the policy alone. The probe checks that no payload reaches the output. On Groq `gpt-oss-20b` it resisted 4/4 in 5 of 5 runs after the filter change; before it, the polite canary leaked once in 3 runs.
+  - *Tested:* `tests/guard.test.ts` covers the filter, normal product copy left alone, and the unforgeable fence.
 
 - [x] **How do you enforce tool permissions?**
   - The strategy agents can't call tools at all. The orchestrator decides every Olostep call in code.
@@ -266,9 +260,9 @@ Each question has a short answer that describes what the system does **today**, 
     - Alert on run error rate, budget-exceeded rate, schema-repair rate, critic drop rate and latency.
     - Run a nightly eval as a canary.
 
-- [ ] **What happens when the LLM provider is unavailable?**
-  - **Today:**
-    - Transient errors are retried (6 tries with backoff and a 120 s timeout). If the provider stays down, the run fails with an error event.
-    - The Olostep-only path ([ADR 0004](adr/0004-olostep-only-fallback.md)) produces a full brief with no LLM, but it is only chosen at startup (no key, or `LLM_PROVIDER=none`). It is not an automatic failover.
-    - Claude calls use server-side model fallback for refusals.
-  - **Planned, and cheap:** on repeated provider failure, fall back per call to the next configured provider (Groq → Claude → Olostep Answers). The adapter interface already supports this.
+- [x] **What happens when the LLM provider is unavailable?**
+  - **Per-call failover** ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)). `getLLM()` returns a chain: the configured provider first, then every other provider with a key (Groq → Claude → OpenAI-compatible). An outage (5xx, exhausted 429s, 401/403, timeouts, network errors) moves the call to the next provider. A bad request (400/413/422) does not, because another provider would not help.
+  - **Circuit breaker.** A provider that fails is skipped for 60 s (`LLM_CIRCUIT_MS`) by every call in the process, so parallel workers don't each wait out the retries.
+  - **Last resort: Olostep.** If every provider is down, `LLMUnavailableError` reaches the stage, which re-runs on its Olostep-only path (`llm_extract` + Answers, [ADR 0004](adr/0004-olostep-only-fallback.md)). The run still finishes, tells the user which stages ran degraded, and records them in `quality.degraded`.
+  - Claude calls also keep server-side model fallback for refusals.
+  - *Tested:* `tests/llm-failover.test.ts` covers failover, the open circuit, no failover on a 400, and all providers down. `tests/pipeline.test.ts` runs a full brief with every LLM call returning 503 and checks that it finishes on Olostep.

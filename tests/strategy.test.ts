@@ -75,3 +75,19 @@ describe('helpers', () => {
     expect(parseJsonObject('nope')).toBeNull();
   });
 });
+
+describe('parseCompetitorList', async () => {
+  const { parseCompetitorList } = await import('../lib/strategy');
+  it('splits entries even without ";" between them', () => {
+    const raw = "Fathom Analytics (usefathom.com) - identified as Plausible's closest direct competitor. Matomo (matomo.org) - open source, self-hosted. Simple Analytics (simpleanalytics.com) - privacy-first";
+    const l = parseCompetitorList(raw);
+    expect(l.map((c) => c.name)).toEqual(['Fathom Analytics', 'Matomo', 'Simple Analytics']);
+    expect(l.map((c) => c.website)).toEqual(['usefathom.com', 'matomo.org', 'simpleanalytics.com']);
+    expect(l[1].why).toBe('open source, self-hosted.');
+  });
+  it('handles the normal ";" form and numbered lists', () => {
+    const l = parseCompetitorList('1. Jira (atlassian.com) - enterprise; 2. Shortcut (shortcut.com) - startups');
+    expect(l.map((c) => c.name)).toEqual(['Jira', 'Shortcut']);
+    expect(l[0].why).toBe('enterprise');
+  });
+});
