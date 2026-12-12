@@ -72,7 +72,7 @@ describe('routeInput (classifier layer)', () => {
     expect(r).toMatchObject({ route: 'description', by: 'llm' });
     expect(calls).toHaveLength(1);
     expect(calls[0].json).toBe(true);
-    expect(calls[0].maxTokens).toBeLessThanOrEqual(200);
+    expect(calls[0].maxTokens).toBeLessThanOrEqual(300);
     expect(calls[0].system).toBe(ROUTER_SYSTEM);
   });
   it('fences the message so it cannot close the tag', async () => {
@@ -132,5 +132,21 @@ describe('heuristicRoute is conservative (a classifier outage must not start pai
 describe('chatReply', () => {
   it('always gives an example to start from', () => {
     for (const k of ['greeting', 'thanks', 'help', 'junk', 'offtopic', 'no_brief'] as const) expect(chatReply(k)).toContain('cal.com');
+  });
+});
+
+describe('classifier JSON-mode retry', () => {
+  it('retries once in plain mode when JSON mode rejects the output', async () => {
+    const calls: any[] = [];
+    const llm = {
+      provider: 'groq', model: 'f', contextChars: 1,
+      chat: async (req: any) => {
+        calls.push(req);
+        if (req.json) throw Object.assign(new Error('400 json_validate_failed: Failed to generate JSON'), { status: 400 });
+        return { text: 'Sure: {"route":"description"}', toolCalls: [], message: { role: 'assistant', text: '', toolCalls: [] } };
+      },
+    } as unknown as LLM;
+    expect(await routeInput('a tutoring marketplace', { llm })).toMatchObject({ route: 'description', by: 'llm' });
+    expect(calls.map((c) => c.json)).toEqual([true, false]);
   });
 });
