@@ -74,7 +74,7 @@ function Section({ id, children }: { id: string; children: ReactNode }) {
 function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
     <Reveal className={`grid gap-1 border-b ${rule} py-3 text-[15px] sm:grid-cols-[150px_minmax(0,1fr)] sm:gap-4`}>
-      <dt className={`${mono} pt-0.5 text-xs text-[#0A1F33]/45`}>{k}</dt>
+      <dt className={`${mono} pt-0.5 text-xs break-words text-[#0A1F33]/45`}>{k}</dt>
       <dd className="min-w-0">{children}</dd>
     </Reveal>
   );
@@ -145,9 +145,10 @@ function Ideas({ ideas, plans }: { ideas: Idea[]; plans: Plan[] }) {
                     {isOpen ? 'Hide plan ↑' : 'Show plan ↓'}
                   </button>
                 )}
-                {plan && isOpen && <PlanView plan={plan} id={`plan-${i}`} />}
               </div>
             </Reveal>
+            {/* Outside Reveal: an open plan can be taller than Reveal's 30%-visible threshold allows. */}
+            {plan && isOpen && <div className="ml-10"><PlanView plan={plan} id={`plan-${i}`} /></div>}
           </li>
         );
       })}
@@ -171,7 +172,7 @@ function Competitors({ list }: { list: CompetitorIntel[] }) {
             <li key={i} className={`border-b ${rule} py-4`}>
               <Reveal className={`space-y-2 lg:space-y-0 ${cols}`}>
                 <div className={cell}>
-                  <p className={`${display} text-lg font-semibold`}>{c.name}<Cites ns={c.sources} /></p>
+                  <p className={`${display} text-lg font-semibold break-words`}>{c.name}<Cites ns={c.sources} /></p>
                   {c.website && <Ext url={c.website} className={`${mono} text-xs break-all ${muted}`}>{c.website.replace(/^https?:\/\/(www\.)?/, '')}</Ext>}
                 </div>
                 <div className={cell}><span className={label}>Pricing</span>{c.pricing || '—'}</div>
@@ -219,7 +220,11 @@ function Index({ sections }: { sections: { id: string; label: string }[] }) {
       { rootMargin: '-20% 0px -70% 0px' },
     );
     sections.forEach((s) => { const el = document.getElementById(`brief-${s.id}`); if (el) io.observe(el); });
-    return () => io.disconnect();
+    // The last section may be too short to reach the band: mark it active at the page bottom.
+    const last = sections.at(-1)?.id;
+    const onScroll = () => { if (last && innerHeight + scrollY >= document.documentElement.scrollHeight - 4) setActive(last); };
+    addEventListener('scroll', onScroll, { passive: true });
+    return () => { io.disconnect(); removeEventListener('scroll', onScroll); };
   }, [sections]);
   return (
     <nav aria-label="Brief sections" className="sticky top-6 hidden lg:block">
@@ -255,7 +260,7 @@ export default function Brief({ final, onCopy, onDownload, copied }: { final: St
           <header>
             <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />Strategy brief</p>
             <h2 className={`${display} mt-3 text-3xl font-semibold sm:text-4xl`}>{profile.name}</h2>
-            {profile.one_liner && <p className={`mt-1 ${muted}`}>{profile.one_liner}</p>}
+            {profile.one_liner && <p className={`mt-1 ${muted}`}>{profile.one_liner}<Cites ns={profile.sources} /></p>}
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
               <p className={`${mono} text-xs ${muted}`}>
                 {competitors.length} rivals · {final.sources.length} sources · {final.credits ?? cost.credits} credits · {duration(cost.ms)}

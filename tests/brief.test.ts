@@ -83,4 +83,10 @@ describe('Brief', () => {
     expect(html).not.toContain('href="#src-99"');
     expect(html).toContain('href="#src-1"');
   });
+  it('cites the profile one-liner and renders the open plan', () => {
+    const html = renderToString(createElement(Brief, { final: fixture as any, onCopy() {}, onDownload() {}, copied: false }));
+    const line = html.slice(html.indexOf((fixture as any).strategy.profile.one_liner));
+    expect(line.slice(0, line.indexOf('</p>'))).toContain('href="#src-1"');
+    expect(html).toContain('id="plan-0"');
+  });
 });
