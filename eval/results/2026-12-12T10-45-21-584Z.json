@@ -1,0 +1,490 @@
+{
+  "at": "2026-12-12T10:45:21.584Z",
+  "writer": "openai/gpt-oss-120b",
+  "judge": "qwen/qwen3.8-27b",
+  "budget": 600,
+  "spent": 483,
+  "rubric": "Score each item 1-5 (5 = best):\nIDEAS\n- specificity: names concrete features, segments or competitors from THIS market (1 = generic advice that fits any startup).\n- grounded: the cited evidence (source titles given) plausibly supports the idea (1 = citations unrelated or decorative).\n- actionable: a team could start on it next week (1 = vague aspiration).\n- novel: not something the startup obviously already has, per its own profile (1 = it already exists).\nPLANS\n- feasible: phases and durations are realistic for a small startup team.\n- bottlenecks_realistic: the bottlenecks are real risks for this idea and the solutions actually address them.\n- measurable: goal and success metrics are concrete and measurable.\nOVERALL: would a founder act on this brief? (1 = no, 5 = yes, immediately)",
+  "results": [
+    {
+      "id": "cal",
+      "startup": "https://cal.com",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "YouCanBookMe",
+          "SavvyCal",
+          "Acuity Scheduling"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.14285714285714285,
+        "schemaValidRate": 0.7142857142857143,
+        "planCompleteness": 1,
+        "ideas": 7,
+        "complaints": 6,
+        "sources": 38,
+        "credits": 121,
+        "usd": 0.0734,
+        "seconds": 162,
+        "llmCalls": 7,
+        "inTokens": 15795,
+        "outTokens": 11547,
+        "llmRetries": 3
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 3.7142857142857144,
+        "planScore": 3.8888888888888893,
+        "overall": 5,
+        "verdict": "Cal.com is in a strong position to execute the White-Label plan immediately, but should prioritize the External AI integration over the high-cost support SLA expansion.",
+        "raw": {
+          "ideas": [
+            {
+              "title": "Launch Custom Domain & White‑Label Packages",
+              "specificity": 5,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 5,
+              "note": "High value; checks technical constraints (SSL/DNS) and pricing parity."
+            },
+            {
+              "title": "Enhance Free Tier with Higher SMS Quota & Dedicated Support SLA",
+              "specificity": 4,
+              "grounded": 5,
+              "actionable": 4,
+              "novel": 4,
+              "note": "Risky for a high-margin SaaS; SMS costs can erode unit economics if not capped strictly."
+            },
+            {
+              "title": "Add Multi‑Language Booking Pages",
+              "specificity": 4,
+              "grounded": 3,
+              "actionable": 4,
+              "novel": 4,
+              "note": "Common feature; Danish market is too small to drive the proposed 10% growth metric."
+            },
+            {
+              "title": "Develop an Analytics Dashboard",
+              "specificity": 3,
+              "grounded": 3,
+              "actionable": 3,
+              "novel": 2,
+              "note": "Cal.com is dev-first; raw API access satisfies most users' analytics needs via export. Low novelty."
+            },
+            {
+              "title": "Release a Chrome Extension for Quick Booking",
+              "specificity": 3,
+              "grounded": 2,
+              "actionable": 4,
+              "novel": 3,
+              "note": "Low ROI; browser policies and security risks outweigh the minor convenience gain."
+            },
+            {
+              "title": "Integrate External AI Assistants (Claude, ChatGPT) into Cal.ai",
+              "specificity": 5,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 4,
+              "note": "Strong fit with developer audience and current MCP trends."
+            },
+            {
+              "title": "Introduce Class Scheduling & Multi‑Location Management",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 2,
+              "novel": 3,
+              "note": "Complex scope; might dilute the core 'individual/developer' focus of Cal.com."
+            }
+          ],
+          "plans": [
+            {
+              "idea": "Launch Custom Domain & White‑Label Packages",
+              "feasible": 4,
+              "bottlenecks_realistic": 5,
+              "measurable": 5,
+              "note": "Excellent executive plan. Specific APIs (Cloudflare/Stripe/Twilio) are named, making it immediately executable for an engineering team."
+            },
+            {
+              "idea": "Enhance Free Tier with Higher SMS Quota & Dedicated Support SLA",
+              "feasible": 3,
+              "bottlenecks_realistic": 4,
+              "measurable": 4,
+              "note": "The 2-hour SLA for free users is operationally heavy and potentially unfeasible without significant support cost increases."
+            },
+            {
+              "idea": "Add Multi‑Language Booking Pages",
+              "feasible": 4,
+              "bottlenecks_realistic": 3,
+              "measurable": 3,
+              "note": "Estimates for translation workload and SEO impact are optimistic; maintenance of 4+ locales is often underestimated."
+            }
+          ],
+          "overall": 5,
+          "verdict": "Cal.com is in a strong position to execute the White-Label plan immediately, but should prioritize the External AI integration over the high-cost support SLA expansion."
+        }
+      },
+      "trace": "D:\\olostep-agent-kit\\.data\\runs\\strategy-2026-12-12T10-34-18-439Z-fs26.json"
+    },
+    {
+      "id": "plausible",
+      "startup": "https://plausible.io",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Fathom Analytics",
+          "Simple Analytics",
+          "Matomo"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.3333333333333333,
+        "schemaValidRate": 0.7142857142857143,
+        "planCompleteness": 0.3333333333333333,
+        "ideas": 6,
+        "complaints": 6,
+        "sources": 37,
+        "credits": 121,
+        "usd": 0.0711,
+        "seconds": 153,
+        "llmCalls": 7,
+        "inTokens": 15040,
+        "outTokens": 8660,
+        "llmRetries": 1
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 4.041666666666667,
+        "planScore": 4.666666666666667,
+        "overall": 5,
+        "verdict": "The brief is highly strategic, identifying clear gaps in Plausible's current feature set that align with competitive pressures (Fathom/Simple Analytics) while maintaining privacy constraints.",
+        "raw": {
+          "ideas": [
+            {
+              "title": "Implement UTM campaign tracking",
+              "specificity": 4,
+              "grounded": 5,
+              "actionable": 5,
+              "novel": 4,
+              "note": "Plausible currently lacks detailed UTM breakdowns in its simple dashboard. This is a high-demand feature for marketers switching from GA. Specific to the web analytics market."
+            },
+            {
+              "title": "Add API and CSV export capabilities",
+              "specificity": 4,
+              "grounded": 5,
+              "actionable": 5,
+              "novel": 4,
+              "note": "While Plausible may have basic export, a robust programmatic API is a key differentiator for B2B users integrating with BI tools. Simple Analytics and Matomo offer this. High relevance."
+            },
+            {
+              "title": "Create a dedicated support SLA and knowledge base",
+              "specificity": 3,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 3,
+              "note": "Operational improvement rather than a product feature. Relevant to SaaS but less specific to the 'privacy-focused web analytics' niche than features 1 and 2."
+            },
+            {
+              "title": "Offer unlimited team members on all plans",
+              "specificity": 3,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 3,
+              "note": "Good move to counter Fathom, but 'unlimited team members' is a generic SaaS tactic, not specific to web analytics utility. Still actionable and grounded in competitor moves."
+            },
+            {
+              "title": "Launch a free tier with optional privacy badge",
+              "specificity": 4,
+              "grounded": 5,
+              "actionable": 5,
+              "novel": 2,
+              "note": "Plausible already has a free tier for 1 site. The 'optional badge' part is a good nuance, but the core idea (free tier) is already present, making novelty lower."
+            },
+            {
+              "title": "Introduce heatmaps and session recordings",
+              "specificity": 5,
+              "grounded": 4,
+              "actionable": 2,
+              "novel": 4,
+              "note": "Major pivot away from Plausible's core value proposition of 'simple, lightweight, privacy-friendly'. Session recordings often require more data collection than Plausible allows. Actionability is low due to technical/privacy conflicts."
+            }
+          ],
+          "plans": [
+            {
+              "idea": "Implement UTM campaign tracking",
+              "feasible": 5,
+              "bottlenecks_realistic": 5,
+              "measurable": 5,
+              "note": "Excellent plan. The 8-week timeline is realistic for a senior team. Bottlenecks (privacy impact, query speed) are exactly the right concerns for this specific startup."
+            },
+            {
+              "idea": "Add API and CSV export capabilities",
+              "feasible": 4,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "Very realistic. API keys and CSV are standard SaaS additions. 8 weeks is tight but feasible for a core subset of endpoints. Metrics are clear."
+            },
+            {
+              "idea": "Create a dedicated support SLA and knowledge base",
+              "feasible": 5,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "Operationally feasible. The bottleneck of 'writing content' is real and the solution (engineering time + writer) is practical. Metrics are standard for support improvements."
+            }
+          ],
+          "overall": 5,
+          "verdict": "The brief is highly strategic, identifying clear gaps in Plausible's current feature set that align with competitive pressures (Fathom/Simple Analytics) while maintaining privacy constraints."
+        }
+      },
+      "trace": "D:\\olostep-agent-kit\\.data\\runs\\strategy-2026-12-12T10-37-05-422Z-ly9i.json"
+    },
+    {
+      "id": "posthog",
+      "startup": "https://posthog.com",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Amplitude",
+          "Mixpanel",
+          "Fullstory"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.7142857142857143,
+        "schemaValidRate": 0.875,
+        "planCompleteness": 1,
+        "ideas": 7,
+        "complaints": 12,
+        "sources": 34,
+        "credits": 120,
+        "usd": 0.077,
+        "seconds": 159,
+        "llmCalls": 8,
+        "inTokens": 17389,
+        "outTokens": 10675,
+        "llmRetries": 1
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 3.857142857142857,
+        "planScore": 4.555555555555556,
+        "overall": 4,
+        "verdict": "Actionable and well-supported by evidence, though the mobile SDK idea assumes a gap that may not fully exist in the current product, and pricing novelty is low; still, a founder could execute these immediately.",
+        "raw": {
+          "ideas": [
+            {
+              "title": "Simplify navigation & revamp docs",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 4,
+              "note": "Highly common but necessary for a complex platform. Good fit."
+            },
+            {
+              "title": "Introduce transparent tiered pricing",
+              "specificity": 3,
+              "grounded": 3,
+              "actionable": 4,
+              "novel": 2,
+              "note": "PostHog already has published pricing (Source 4 cited includes this). The 'novelty' is low; however, refining to 'tiered with caps' is plausible."
+            },
+            {
+              "title": "Add mobile SDK integrations",
+              "specificity": 5,
+              "grounded": 5,
+              "actionable": 4,
+              "novel": 3,
+              "note": "Strong idea. Note: PostHog actually already has iOS/Android SDKs, so 'novel' is low based on current reality, though the brief treats it as a gap."
+            },
+            {
+              "title": "Launch searchable data catalog",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 5,
+              "note": "Addresses the 'SQL editor' feature but extends it to metadata discovery. Good strategic fit."
+            },
+            {
+              "title": "Create a funnel wizard",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 4,
+              "note": "Specific UI improvement that addresses a known pain point (complexity) of the core product."
+            },
+            {
+              "title": "Build AI‑driven feedback module",
+              "specificity": 3,
+              "grounded": 3,
+              "actionable": 3,
+              "novel": 4,
+              "note": "Vague implementation details. 'Powered by AI' is a buzzword without clear mechanism."
+            },
+            {
+              "title": "Integrate in‑app guidance and surveys",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 3,
+              "note": "PostHog has surveys; 'guides' are less common but plausible extension. Overlaps with existing survey feature."
+            }
+          ],
+          "plans": [
+            {
+              "idea": "Simplify navigation & revamp docs",
+              "feasible": 5,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "8-week timeline is tight but realistic for a team. Metrics are specific."
+            },
+            {
+              "idea": "Introduce transparent tiered pricing",
+              "feasible": 5,
+              "bottlenecks_realistic": 5,
+              "measurable": 4,
+              "note": "6-month timeframe is generous. Legal/Stripe bottlenecks are well-addressed."
+            },
+            {
+              "idea": "Add mobile SDK integrations",
+              "feasible": 4,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "4-week build for native iOS/Android SDKs including CI and docs is aggressive but possible for a core feature set. Fragmented OS testing is a real bottleneck."
+            }
+          ],
+          "overall": 4,
+          "verdict": "Actionable and well-supported by evidence, though the mobile SDK idea assumes a gap that may not fully exist in the current product, and pricing novelty is low; still, a founder could execute these immediately."
+        }
+      },
+      "trace": "D:\\olostep-agent-kit\\.data\\runs\\strategy-2026-12-12T10-39-40-645Z-d1cu.json"
+    },
+    {
+      "id": "linear",
+      "startup": "https://linear.app",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Jira",
+          "Shortcut",
+          "Plane"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.7142857142857143,
+        "schemaValidRate": 1,
+        "planCompleteness": 1,
+        "ideas": 7,
+        "complaints": 10,
+        "sources": 37,
+        "credits": 121,
+        "usd": 0.0712,
+        "seconds": 153,
+        "llmCalls": 7,
+        "inTokens": 15446,
+        "outTokens": 9359,
+        "llmRetries": 0
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 3.9285714285714284,
+        "planScore": 4.333333333333333,
+        "overall": 4,
+        "verdict": "Solid strategy with actionable execution plans, though some ideas rely on outdated competitive intel (Jira) and basic feature parity (Custom Fields) rather than bold innovation.",
+        "raw": {
+          "ideas": [
+            {
+              "title": "Introduce Unlimited Free Tier for Small Teams",
+              "specificity": 4,
+              "grounded": 2,
+              "actionable": 5,
+              "novel": 4,
+              "note": "Highly actionable, but the rationale based on Jira's 8-user cap is factually questionable as Jira removed its size limit, making the 'evidence' weak."
+            },
+            {
+              "title": "Launch Advanced Reporting Dashboard",
+              "specificity": 3,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 3,
+              "note": "A standard feature addition, but well-grounded in the provided evidence about customer complaints regarding limited reporting."
+            },
+            {
+              "title": "Introduce Custom Fields & Templates",
+              "specificity": 4,
+              "grounded": 4,
+              "actionable": 5,
+              "novel": 2,
+              "note": "Actionable and relevant, but custom fields are a basic table-stakes feature for a product management tool, suggesting Linear might be behind or this is a reactive fix to a missed core requirement."
+            },
+            {
+              "title": "Add Dedicated Product Discovery Module",
+              "specificity": 5,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 5,
+              "note": "Strong strategic fit. Linear is currently a tracker/execution tool; adding discovery (prioritization/voting) aligns with its growth into a full-stack platform."
+            },
+            {
+              "title": "Expand Integration Marketplace",
+              "specificity": 3,
+              "grounded": 4,
+              "actionable": 4,
+              "novel": 2,
+              "note": "Good hygiene, but less novel. Adding connectors is expected functionality rather than a distinct strategic shift."
+            },
+            {
+              "title": "AI‑Generated Automated Reports",
+              "specificity": 4,
+              "grounded": 5,
+              "actionable": 5,
+              "novel": 4,
+              "note": "Excellent leverage of existing AI strengths. Directly addresses reporting pain points with a modern solution."
+            },
+            {
+              "title": "Offer Self‑Hosted Enterprise Deployment",
+              "specificity": 5,
+              "grounded": 4,
+              "actionable": 3,
+              "novel": 5,
+              "note": "High strategic value for enterprise penetration, but high engineering cost makes it less immediate action compared to others. Evidence regarding Plane is relevant."
+            }
+          ],
+          "plans": [
+            {
+              "idea": "Introduce Unlimited Free Tier for Small Teams",
+              "feasible": 4,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "Timestamps are realistic for a small team. Metrics are concrete. The main risk (revenue dilution) is appropriately identified."
+            },
+            {
+              "idea": "Launch Advanced Reporting Dashboard",
+              "feasible": 3,
+              "bottlenecks_realistic": 4,
+              "measurable": 5,
+              "note": "6 weeks for build is tight for a 'configurable analytics suite' from scratch, but feasible if using a library. Bottlenecks around data volume are real."
+            },
+            {
+              "idea": "Introduce Custom Fields & Templates",
+              "feasible": 4,
+              "bottlenecks_realistic": 5,
+              "measurable": 5,
+              "note": "5 weeks is realistic for extending a schema and adding a UI. Handling backward compatibility is a correctly identified major bottleneck."
+            }
+          ],
+          "overall": 4,
+          "verdict": "Solid strategy with actionable execution plans, though some ideas rely on outdated competitive intel (Jira) and basic feature parity (Custom Fields) rather than bold innovation."
+        }
+      },
+      "trace": "D:\\olostep-agent-kit\\.data\\runs\\strategy-2026-12-12T10-42-46-604Z-lpj0.json"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 // End-to-end run of the strategy agent with fake Olostep data and no LLM: checks the orchestration,
 // events, critic, snapshot and cost ledger without spending credits.
-import { mkdtempSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
 import { describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,58 @@ describe('runStrategy (mock Olostep, no LLM)', () => {
     const again: any[] = [];
     for await (const e of runStrategy('https://me.example')) again.push(e);
     expect(again.at(-1).text).toContain('## Changes since last run');
+    vi.unstubAllEnvs();
+  });
+
+  it('saves progress when a stage crashes and resumes without redoing finished stages', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'strategy-'));
+    vi.resetModules();
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    vi.stubEnv('LLM_PROVIDER', 'none');
+    vi.stubEnv('STRATEGY_DATA_DIR', dir);
+    vi.stubEnv('RUNS_DIR', dir);
+    const { runStrategy } = await import('../lib/strategy');
+
+    const first: any[] = [];
+    for await (const e of runStrategy('https://me.example', { faultAt: 'gaps', track: false })) first.push(e);
+    const err = first.at(-1);
+    expect(err.type).toBe('error');
+    expect(err.message).toContain('completed: site, profile, discover, competitors, complaints');
+    expect(existsSync(path.join(dir, `${err.runId}.checkpoint.json`))).toBe(true);
+    expect(readdirSync(dir).some((f) => f === `${err.runId}.json`)).toBe(true); // trace kept on failure
+
+    const second: any[] = [];
+    for await (const e of runStrategy('', { resume: err.runId, track: false })) second.push(e);
+    const calls = second.filter((e) => e.type === 'tool_call').map((e) => e.name);
+    expect(calls).not.toContain('find_competitors');
+    expect(calls).not.toContain('research_competitor');
+    expect(calls).toContain('gap_analysis');
+    expect(second.at(-1).type).toBe('final');
+    expect(second.at(-1).strategy.quality.resumedFrom).toBe(err.runId);
+    vi.unstubAllEnvs();
+  });
+
+  it('runs LLM stages on Olostep when every LLM provider is down', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'strategy-'));
+    vi.resetModules();
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    vi.stubEnv('LLM_PROVIDER', 'groq');
+    vi.stubEnv('GROQ_API_KEY', 'gsk_test_key_long_enough_123');
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('OPENAI_API_KEY', '');
+    vi.stubEnv('LLM_TRIES', '1');
+    vi.stubEnv('STRATEGY_DATA_DIR', dir);
+    vi.stubEnv('RUNS_DIR', dir);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('down', { status: 503 })));
+    const { runStrategy } = await import('../lib/strategy');
+
+    const events: any[] = [];
+    for await (const e of runStrategy('https://me.example', { track: false })) events.push(e);
+    const final = events.at(-1);
+    expect(final.type).toBe('final');
+    expect(final.strategy.quality.degraded).toEqual(expect.arrayContaining(['profile', 'gap analysis', 'plans']));
+    expect(events.some((e) => e.type === 'text' && /LLM provider unavailable/.test(e.text))).toBe(true);
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 });

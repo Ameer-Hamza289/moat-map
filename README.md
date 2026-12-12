@@ -23,6 +23,8 @@ The app also has two secondary modes:
 **Docs**
 - [Frontend README](app/README.md): screens, components, streaming, how to run.
 - [Backend README (AI + Olostep)](lib/README.md): agents, Olostep endpoints and credits, the LLM adapter, API routes, env vars.
+- [Architecture](docs/ARCHITECTURE.md): C4 and sequence diagrams, agent graph, contracts, cost model, reliability, [decision records](docs/adr/).
+- [Evaluation results](eval/results/latest.md): competitor precision, citation quality, judge scores, latency and cost on a golden set.
 - [Build plan](docs/PLAN.md): milestones, timeline, demo script, risks.
 
 ## How Olostep is used

@@ -12,7 +12,8 @@ import { llmUsd, olostepUsd } from './pricing';
 export type OlostepSpan = { kind: 'olostep'; step: string; endpoint: string; credits: number; cached: boolean; ms: number; ok: boolean; error?: string };
 export type LlmSpan = { kind: 'llm'; step: string; provider: string; model: string; inTokens: number; outTokens: number; ms: number; retries: number; ok: boolean; json: boolean; error?: string };
 export type SchemaSpan = { kind: 'schema'; step: string; name: string; ok: boolean; repaired: boolean; issues: number };
-export type Span = (OlostepSpan | LlmSpan | SchemaSpan) & { at: number };
+export type GuardSpan = { kind: 'guard'; step: string; flags: number; source: string };
+export type Span = (OlostepSpan | LlmSpan | SchemaSpan | GuardSpan) & { at: number };
 
 export class BudgetExceeded extends Error {
   constructor(public cap: number, public spent: number, public want: number) {
@@ -33,6 +34,8 @@ export type CostReport = {
   outTokens: number;
   llmRetries: number;
   schema: { checked: number; valid: number; repaired: number };
+  /** Instruction-like phrases removed from untrusted sources (lib/guard.ts). */
+  injectionFlags: number;
   usd: { olostep: number; llm: number; total: number };
   byStep: StepCost[];
   byModel: { model: string; calls: number; inTokens: number; outTokens: number; usd: number }[];
@@ -96,6 +99,7 @@ export class Run {
       olostepCalls: ol.length, cachedCalls: ol.filter((s) => s.cached).length, llmCalls: ll.length,
       inTokens: sum(ll.map((s) => s.inTokens)), outTokens: sum(ll.map((s) => s.outTokens)), llmRetries: sum(ll.map((s) => s.retries)),
       schema: { checked: sc.length, valid: sc.filter((s) => s.ok).length, repaired: sc.filter((s) => s.repaired).length },
+      injectionFlags: sum(this.spans.map((s) => (s.kind === 'guard' ? s.flags : 0))),
       usd: { olostep: round(usdOl), llm: round(usdLlm), total: round(usdOl + usdLlm) },
       byStep, byModel,
     };
@@ -117,7 +121,7 @@ export class Run {
 /** The run and step the current async call belongs to, if any. */
 export function current() { return als.getStore() ?? null; }
 
-export function recordSpan(span: Omit<OlostepSpan, 'step'> | Omit<LlmSpan, 'step'> | Omit<SchemaSpan, 'step'>) {
+export function recordSpan(span: Omit<OlostepSpan, 'step'> | Omit<LlmSpan, 'step'> | Omit<SchemaSpan, 'step'> | Omit<GuardSpan, 'step'>) {
   const c = als.getStore();
   if (c) c.run.record({ ...span, step: c.step, at: Date.now() } as Span);
 }

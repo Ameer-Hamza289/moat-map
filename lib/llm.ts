@@ -95,17 +95,89 @@ const WORKERS: Partial<Record<ProviderName, string[]>> = {
  * tier 'worker' returns a cheaper model for extraction steps (LLM_WORKER_MODELS, comma-separated, overrides);
  * pass a different `slot` to rotate between worker models.
  */
-export function getLLM(tier: 'main' | 'worker' = 'main', slot = 0): LLM | null {
+/**
+ * main: reasoning steps (gap analysis, plans, report writing).
+ * worker: extraction steps, rotated across models by slot to spread per-model rate limits.
+ * judge: evaluation only; defaults to the last worker model, a different model family from the writer
+ *        on Groq (qwen judging gpt-oss), to reduce self-preference bias. Override with LLM_JUDGE_MODEL.
+ */
+export type Tier = 'main' | 'worker' | 'judge';
+
+export function getLLM(tier: Tier = 'main', slot = 0): LLM | null {
   const p = providerName();
   if (!p) return null;
+  const primary = buildLLM(p, tier, slot, true);
+  // Backups: every other provider that has a key, in a fixed order. LLM_FAILOVER=off disables them.
+  const backups = process.env.LLM_FAILOVER === 'off'
+    ? []
+    : (['groq', 'claude', 'openai'] as ProviderName[]).filter((b) => b !== p && hasKey(b)).map((b) => buildLLM(b, tier, slot, false));
+  return new FailoverLLM([primary, ...backups]);
+}
+
+/** One provider's model for a tier. Env overrides (LLM_MODEL, LLM_WORKER_MODELS, LLM_BASE_URL...) apply to the primary only. */
+function buildLLM(p: ProviderName, tier: Tier, slot: number, isPrimary: boolean): LLM {
   const cfg = PROVIDERS[p];
-  const workers = (process.env.LLM_WORKER_MODELS?.split(',').map((m) => m.trim()).filter(Boolean) ?? WORKERS[p]) ?? [];
-  const main = process.env.LLM_MODEL?.trim() || (p === 'claude' ? process.env.ANTHROPIC_MODEL : undefined) || cfg.defaultModel;
-  const model = tier === 'worker' && workers.length ? workers[slot % workers.length] : main;
-  const contextChars = Number(process.env.LLM_CONTEXT_CHARS) || cfg.contextChars;
+  const env = (k: string) => (isPrimary ? process.env[k]?.trim() : undefined);
+  const workers = (env('LLM_WORKER_MODELS')?.split(',').map((m) => m.trim()).filter(Boolean) ?? WORKERS[p]) ?? [];
+  const main = env('LLM_MODEL') || (p === 'claude' ? env('ANTHROPIC_MODEL') : undefined) || cfg.defaultModel;
+  const model =
+    tier === 'worker' && workers.length ? workers[slot % workers.length]
+    : tier === 'judge' ? env('LLM_JUDGE_MODEL') || workers.at(-1) || main
+    : main;
+  const contextChars = Number(env('LLM_CONTEXT_CHARS')) || cfg.contextChars;
   if (p === 'claude') return new ClaudeLLM(model, contextChars);
-  const baseUrl = (process.env.LLM_BASE_URL?.trim() || cfg.baseUrl)!.replace(/\/$/, '');
+  const baseUrl = (env('LLM_BASE_URL') || cfg.baseUrl)!.replace(/\/$/, '');
   return new OpenAICompatLLM(p, model, baseUrl, process.env[cfg.keyVar]!.trim(), contextChars);
+}
+
+// ---------- Failover + circuit breaker ----------
+
+/** Every configured LLM provider is unavailable. Callers fall back to Olostep (see lib/strategy.ts). */
+export class LLMUnavailableError extends Error {
+  constructor(public causes: string[]) {
+    super(`No LLM provider available: ${causes.join(' | ').slice(0, 400)}`);
+  }
+}
+
+/** Provider outage (as opposed to a bad request): 5xx, exhausted 429s, auth failures, timeouts, network errors. */
+export function isUnavailable(e: any): boolean {
+  const status = Number(e?.status);
+  if (status >= 500 || status === 429 || status === 401 || status === 403) return true;
+  if (status >= 400) return false; // 400/404/413/422: the request is the problem; another provider won't help
+  return /timeout|timed out|fetch failed|network|ECONN|ENOTFOUND|EAI_AGAIN|socket|Connection error/i.test(String(e?.message ?? e?.name ?? ''));
+}
+
+const CIRCUIT_MS = Number(process.env.LLM_CIRCUIT_MS ?? 60000);
+// Provider -> time until which it is considered down. Shared by every LLM instance in the process,
+// so after one outage the other parallel calls skip that provider instead of each waiting out retries.
+const downUntil = new Map<ProviderName, number>();
+
+/** Test hook. */
+export function resetCircuits() { downUntil.clear(); }
+
+class FailoverLLM implements LLM {
+  constructor(private chain: LLM[]) {}
+  get provider() { return this.chain[0].provider; }
+  get model() { return this.chain[0].model; }
+  /** The smallest budget in the chain, so a prompt built for the primary also fits any backup. */
+  get contextChars() { return Math.min(...this.chain.map((l) => l.contextChars)); }
+
+  async chat(req: ChatRequest): Promise<ChatResponse> {
+    const causes: string[] = [];
+    for (const llm of this.chain) {
+      if ((downUntil.get(llm.provider) ?? 0) > Date.now()) { causes.push(`${llm.provider}: circuit open`); continue; }
+      try {
+        const res = await llm.chat(req);
+        downUntil.delete(llm.provider);
+        return res;
+      } catch (e: any) {
+        if (!isUnavailable(e)) throw e;
+        downUntil.set(llm.provider, Date.now() + CIRCUIT_MS);
+        causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 120)}`);
+      }
+    }
+    throw new LLMUnavailableError(causes);
+  }
 }
 
 export function providerLabel(p: ProviderName | null): string {
@@ -113,6 +185,7 @@ export function providerLabel(p: ProviderName | null): string {
 }
 
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 120000);
+const RETRY_BASE_MS = Number(process.env.LLM_RETRY_BASE_MS ?? 1000);
 
 // ---------- Claude (Anthropic SDK) ----------
 
@@ -236,7 +309,7 @@ class OpenAICompatLLM implements LLM {
     return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
   }
 
-  private async post(body: Record<string, unknown>, tries = 6): Promise<{ j: any; retries: number }> {
+  private async post(body: Record<string, unknown>, tries = Number(process.env.LLM_TRIES ?? 6)): Promise<{ j: any; retries: number }> {
     for (let i = 0; ; i++) {
       let res: Response;
       try {
@@ -248,14 +321,14 @@ class OpenAICompatLLM implements LLM {
         });
       } catch (e: any) {
         if (i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)}: ${e?.name === 'TimeoutError' ? `timeout after ${TIMEOUT_MS} ms` : e?.message ?? e}`), { retries: i });
-        await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+        await new Promise((r) => setTimeout(r, RETRY_BASE_MS * 2 ** i));
         continue;
       }
       if (res.ok) return { j: await res.json(), retries: i };
       const text = await res.text();
       const retryable = res.status === 429 || res.status >= 500; // 429 = per-minute token limit on Groq's free tier
-      if (!retryable || i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`), { retries: i });
-      const wait = Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** i;
+      if (!retryable || i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`), { retries: i, status: res.status });
+      const wait = Number(res.headers.get('retry-after')) * 1000 || RETRY_BASE_MS * 2 ** i;
       await new Promise((r) => setTimeout(r, Math.min(wait, 30000)));
     }
   }

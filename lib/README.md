@@ -79,6 +79,24 @@ How the adapter works:
 - **Groq JSON errors:** when Groq rejects invalid JSON (`json_validate_failed`), the call retries in plain mode and parses leniently.
 - **Model output:** `<think>` tags and 【n】 citations are normalized.
 
+## Cost, reliability and evaluation
+
+- **`telemetry.ts`, the run ledger.** Every Olostep and LLM call is recorded as a span on the current run and step, using `AsyncLocalStorage`. A span holds credits, tokens, latency, retries and errors.
+  - `report()` gives the cost by step and by model, in credits, tokens and USD.
+  - Traces are saved to `.data/runs/`.
+  - The brief ends with a "Run cost" table.
+- **Budget guardrail.** `olo()` reserves each call's worst-case credits before sending it and throws `BudgetExceeded` past the run cap. Identical calls already in flight share one request, and cache hits count as 0 credits.
+- **`schemas.ts`.** Zod contracts check every LLM JSON output at agent boundaries. Invalid items are repaired or dropped and defaults fill in. The result for each output (valid, repaired or defaulted) is recorded.
+- **`pricing.ts`.** List prices for each model and for Olostep credits, used by the cost report.
+- **Timeouts:** Olostep calls time out after 90 s (`OLOSTEP_TIMEOUT_MS`) and LLM calls after 120 s (`LLM_TIMEOUT_MS`). Timeouts and network errors are retried with backoff.
+- **Failover (`llm.ts`).** `getLLM()` returns a chain of every provider with a key. An outage moves a call to the next provider, and a 60 s circuit breaker skips a dead one. If all are down, the stage re-runs on Olostep and is listed in `quality.degraded`.
+- **`guard.ts`, prompt-injection defense.** Sources go into prompts as fenced `<source>` blocks with an untrusted-data policy, and instruction-like phrases are removed and counted (`cost.injectionFlags`).
+- **Checkpoints.** Each finished stage is saved to `.data/runs/<run id>.checkpoint.json`. A crash saves the trace and returns the run id; `POST /api/strategy {"resume": "<run id>"}` continues from the last finished stage.
+- **`eval/`.** `npm run eval` first runs a prompt-injection probe (`lib/eval/injection.ts`, no credits), then runs the golden set (`eval/golden.json`) and computes the metrics in `lib/eval/metrics.ts`. A cross-family LLM judge (`lib/eval/judge.ts`) scores the results, which are written to `eval/results/latest.md`.
+- **`npm test`.** Runs the Vitest unit tests and a mock end-to-end pipeline run.
+
+See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model and the decision records.
+
 ## Environment variables
 
 | Var | Default | Notes |
@@ -95,11 +113,21 @@ How the adapter works:
 | `COMPANY_MAX_CREDITS` | `100` | Cap per company research run |
 | `COMPANY_EXTRA_PAGES`, `COMPANY_AGENT_STEPS` | `3`, `4` | |
 | `OLOSTEP_MOCK` | off | `1` returns fake Olostep data |
+| `OLOSTEP_TIMEOUT_MS` / `LLM_TIMEOUT_MS` | `90000` / `120000` | Per-request timeouts |
+| `OLOSTEP_USD_PER_1K_CREDITS` | `0.5` | Used by the cost report |
+| `LLM_JUDGE_MODEL` | last worker model | Eval judge |
+| `EVAL_MAX_CREDITS` | `600` | Credit budget for a whole `npm run eval` |
+| `RUNS_DIR` | `.data/runs` | Run traces |
+| `LLM_FAILOVER` | on | `off` disables failover to other providers with keys |
+| `LLM_CIRCUIT_MS` | `60000` | How long a failed provider is skipped |
+| `LLM_TRIES` | `6` | Tries per LLM call before it counts as an outage |
 
 ## Testing
 
 ```bash
 npm run smoke        # key checks: Olostep, Groq, Claude
+npm test             # unit tests + mock pipeline (0 credits)
+npm run eval         # golden-set evaluation (~450 credits)
 npx tsc --noEmit
 curl -N -X POST localhost:3000/api/strategy -H 'Content-Type: application/json' -d '{"startup":"cal.com"}'
 ```
