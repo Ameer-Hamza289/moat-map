@@ -1,9 +1,9 @@
 'use client';
-// The app's left sidebar: logo and New analysis on top, saved chats in the middle, the user's menu at the bottom.
+// The app's left sidebar: logo and New analysis on top, saved chats in the middle, Feedback and the user's menu at the bottom.
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChevronsUpDownIcon, LogOutIcon, MessageSquareIcon, PlusIcon, SettingsIcon } from 'lucide-react';
+import { ChevronsUpDownIcon, LogOutIcon, MessageSquareIcon, MessageSquareTextIcon, PlusIcon, SettingsIcon } from 'lucide-react';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
   SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarRail,
@@ -11,11 +11,13 @@ import {
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import type { ChatSummary } from '@/lib/db';
+import FeedbackDialog from './FeedbackDialog';
 import SettingsDialog, { initials, type User } from './SettingsDialog';
 
 export default function AppSidebar({ appName, user, chats: initial }: { appName: string; user: User; chats: ChatSummary[] }) {
   const path = usePathname();
   const [settings, setSettings] = useState(false);
+  const [feedback, setFeedback] = useState(false);
   const [chats, setChats] = useState(initial);
   useEffect(() => setChats(initial), [initial]);
   // A chat was saved (ResearchApp): reload the list without re-rendering the page under it.
@@ -64,6 +66,11 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
       <SidebarFooter>
         <SidebarMenu>
           <SidebarMenuItem>
+            <SidebarMenuButton onClick={() => setFeedback(true)} tooltip="Feedback">
+              <MessageSquareTextIcon /><span>Feedback</span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+          <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="data-popup-open:bg-sidebar-accent" />}>
                 <Avatar className="size-8 rounded-lg">
@@ -93,6 +100,7 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
       </SidebarFooter>
       <SidebarRail />
       <SettingsDialog user={user} open={settings} onOpenChange={setSettings} />
+      <FeedbackDialog open={feedback} onOpenChange={setFeedback} />
     </Sidebar>
   );
 }

@@ -1,8 +1,10 @@
-// MongoDB: saved chats and per-user settings (the Notion connection). MONGODB_URI in .env.local.
+// MongoDB: saved chats, per-user settings (the Notion connection) and user feedback. MONGODB_URI in .env.local.
 import { MongoClient, type Db } from 'mongodb';
 
 export type ChatDoc = { _id: string; email: string; title: string; turns: unknown[]; createdAt: Date; updatedAt: Date };
 export type UserDoc = { _id: string; notion?: string | null }; // _id = email; notion = sealed tokens (lib/notion)
+export const FEEDBACK_TYPES = ['bug', 'enhancement', 'feature', 'other'] as const;
+export type FeedbackDoc = { email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string; createdAt: Date };
 export type ChatSummary = { id: string; title: string; updatedAt: string };
 
 // One client per process; cached on globalThis so dev hot reloads don't open a new pool each time.
@@ -16,6 +18,7 @@ export async function db(): Promise<Db> {
 
 export const chats = async () => (await db()).collection<ChatDoc>('chats');
 export const users = async () => (await db()).collection<UserDoc>('users');
+export const feedback = async () => (await db()).collection<FeedbackDoc>('feedback');
 
 /** The sidebar's list: the user's chats, newest first. Empty if the database is down, so the app still opens. */
 export async function listChats(email: string, limit = 50): Promise<ChatSummary[]> {
