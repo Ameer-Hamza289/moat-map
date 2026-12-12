@@ -11,9 +11,9 @@ const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const card = 'rounded-2xl border border-[#0B3A5E]/10 bg-white';
 
 /** Steps 0..n, one every `ms`, starting when `ref` scrolls into view. */
-function useSequence(n: number, ms: number, startDelay = 0) {
+function useSequence(n: number, ms: number, startDelay = 0, amount = 0.35) {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { once: true, amount: 0.35 });
+  const inView = useInView(ref, { once: true, amount });
   const reduce = useReducedMotion();
   const [step, setStep] = useState(0);
   useEffect(() => {
@@ -151,8 +151,9 @@ const LOG = [
 ] as const;
 
 export function RunLog() {
-  // each line: appears pending (step = 2i+1), then resolves (step = 2i+2)
-  const { ref, step } = useSequence(LOG.length * 2 + 1, 330, 200);
+  // each line: appears pending (step = 2i+1), then resolves (step = 2i+2).
+  // Starts as soon as the log peeks into view and runs fast (~1.6 s), so it keeps up with scrolling.
+  const { ref, step } = useSequence(LOG.length * 2 + 1, 110, 0, 0.05);
   const done = step > LOG.length * 2;
   return (
     <div ref={ref} className={`${mono} mt-12 text-[13px]`}>
