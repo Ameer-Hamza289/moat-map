@@ -445,7 +445,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       ...critic.stats, complaints: vc.complaints.length, threads: vc.threads, sources: sources.length, competitors: research.length, plans: plans.length, voice: vc.stats,
       degraded, resumedFrom: resumed?.runId ?? null,
     };
-    const trace = await run.save({ status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
+    const trace = await run.save({ owner: opts.owner, status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
     const text = renderReport({ me: profile, website, intel: research, complaints: vc.complaints, analysis, plans, changes, prev, sources, writer, cost, timemachine });
     finished = true;
     yield {
@@ -456,7 +456,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     // Crash: keep the trace and the checkpoint, and tell the caller how to resume.
     finished = true;
     const message = String(e?.message ?? e);
-    await run.save({ status: 'failed', error: message, completed: Object.keys(ck.stages) });
+    await run.save({ owner: opts.owner, status: 'failed', error: message, completed: Object.keys(ck.stages) });
     yield {
       type: 'error',
       message: `${message}. Progress is saved (completed: ${Object.keys(ck.stages).join(', ') || 'nothing yet'}); resume with {"resume":"${run.id}"}.`,
@@ -464,7 +464,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     } as AgentEvent;
   } finally {
     // The client stopped reading (closed the tab or pressed Stop): still keep the trace.
-    if (!finished) await run.save({ status: 'aborted', completed: Object.keys(ck.stages) });
+    if (!finished) await run.save({ owner: opts.owner, status: 'aborted', completed: Object.keys(ck.stages) });
   }
 }
 

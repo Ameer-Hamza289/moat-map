@@ -1,5 +1,6 @@
 // GET /api/auth/callback?code&state -> verify state, swap code for Google's ID token, set the session cookie.
 import { NextResponse, type NextRequest } from 'next/server';
+import { isBlocked } from '@/lib/db';
 import { cookieOptions, encodeSession, isAllowed, safeNext, SESSION_COOKIE, SESSION_MAX_AGE } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -40,6 +41,7 @@ export async function GET(req: NextRequest) {
   const issuerOk = claims.iss === 'https://accounts.google.com' || claims.iss === 'accounts.google.com';
   if (claims.aud !== clientId || !issuerOk || !claims.email || !claims.email_verified) return fail('google');
   if (!isAllowed(claims.email)) return fail('denied');
+  if (await isBlocked(claims.email)) return fail('blocked');
 
   const res = done(safeNext(saved.next));
   res.cookies.set(

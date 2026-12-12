@@ -10,9 +10,11 @@ export type UserDoc = {
   role?: UserRole;
   createdAt?: Date;
   updatedAt?: Date;
+  blocked?: boolean; // suspended from /admin
+  blockedAt?: Date;
 };
 export const FEEDBACK_TYPES = ['bug', 'enhancement', 'feature', 'other'] as const;
-export type FeedbackDoc = { email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string; createdAt: Date };
+export type FeedbackDoc = { email: string; type: (typeof FEEDBACK_TYPES)[number]; message: string; page?: string; createdAt: Date; resolvedAt?: Date | null };
 export type ChatSummary = { id: string; title: string; updatedAt: string };
 
 // One client per process; cached on globalThis so dev hot reloads don't open a new pool each time.
@@ -46,3 +48,19 @@ export async function ensureIndexes() {
   await (await chats()).createIndex({ email: 1, updatedAt: -1 });
   indexed = true;
 }
+
+// Blocked users (set from /admin). proxy.ts asks on every request, so answers are cached for 30 s per process.
+const blockedCache = new Map<string, { v: boolean; exp: number }>();
+export async function isBlocked(email: string): Promise<boolean> {
+  const key = email.toLowerCase();
+  const hit = blockedCache.get(key);
+  if (hit && hit.exp > Date.now()) return hit.v;
+  try {
+    const v = !!(await (await users()).findOne({ _id: key, blocked: true }, { projection: { _id: 1 } }));
+    blockedCache.set(key, { v, exp: Date.now() + 30_000 });
+    return v;
+  } catch {
+    return false; // database down: don't lock everyone out (the app can't do much without it anyway)
+  }
+}
+export const forgetBlocked = (email: string) => blockedCache.delete(email.toLowerCase());
