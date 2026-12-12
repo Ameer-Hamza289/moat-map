@@ -39,8 +39,12 @@ npm run dev                     # http://localhost:3000
 ```
 
 - Olostep key: dashboard at olostep.com (trial: 500 credits).
-- Anthropic key: console.anthropic.com → API keys.
+- Anthropic key: console.anthropic.com → API keys. **Optional:** with no real key the app runs in Olostep-only mode (below).
 - No Olostep credits to spare while building UI? Set `OLOSTEP_MOCK=1` and every tool returns fake data.
+
+## Olostep-only mode (no Claude key)
+
+If `ANTHROPIC_API_KEY` is missing or still the `sk-ant-...` placeholder, `/api/agent` runs `lib/pipeline.ts` instead of the Claude agent: one web search (15 credits), `llm_extract` on the top 2 pages (10 each), then Olostep Answers writes the cited final answer (20). About 55 credits and ~60 s per goal; the live step list and credit counter work the same. `npm run smoke` will still show the Claude check failing; that is expected. Force either engine with `AGENT_MODE=olostep` or `AGENT_MODE=claude`; tune pages with `PIPELINE_EXTRACT_PAGES`.
 
 ## Deploy (Vercel)
 
@@ -62,6 +66,8 @@ Keys stay server-side: the browser only talks to `/api/agent`.
 
 | Env var | Default | Notes |
 | --- | --- | --- |
+| `AGENT_MODE` | auto | `olostep` or `claude`; auto picks Olostep-only when no real Anthropic key is set |
+| `PIPELINE_EXTRACT_PAGES` | `2` | Olostep-only mode: pages to `llm_extract` (10 credits each) |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Any current Claude model |
 | `AGENT_EFFORT` | `medium` | `low` is faster and cheaper; `high` digs deeper |
 | `AGENT_MAX_STEPS` | `10` | Model turns per run; the last turn must answer |

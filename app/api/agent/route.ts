@@ -1,5 +1,7 @@
 // POST { goal } -> newline-delimited JSON stream of AgentEvents.
 import { runAgent, type AgentEvent } from '@/lib/agent';
+import { runPipeline } from '@/lib/pipeline';
+import { agentMode } from '@/lib/config';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // seconds (Vercel: needs a plan that allows it; Hobby caps lower)
@@ -15,7 +17,8 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (e: AgentEvent) => controller.enqueue(encoder.encode(JSON.stringify(e) + '\n'));
       try {
-        for await (const event of runAgent(goal)) send(event);
+        const run = agentMode() === 'claude' ? runAgent(goal) : runPipeline(goal);
+        for await (const event of run) send(event);
       } catch (e: any) {
         send({ type: 'error', message: e?.message ?? String(e) });
       } finally {

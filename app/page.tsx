@@ -1,7 +1,10 @@
-import { APP_NAME, APP_TAGLINE, EXAMPLE_GOALS } from '@/lib/config';
+import { APP_NAME, APP_TAGLINE, EXAMPLE_GOALS, agentMode } from '@/lib/config';
 import AgentRunner from './AgentRunner';
 
+export const dynamic = 'force-dynamic'; // read AGENT_MODE / keys at request time
+
 export default function Page() {
+  const mode = agentMode();
   return (
     <main>
       <header>
@@ -9,7 +12,9 @@ export default function Page() {
         <p className="muted">{APP_TAGLINE}</p>
       </header>
       <AgentRunner examples={EXAMPLE_GOALS} />
-      <footer className="muted">Powered by Claude + Olostep</footer>
+      <footer className="muted">
+        {mode === 'claude' ? 'Powered by Claude + Olostep' : 'Powered by Olostep (search → extract → Answers)'}
+      </footer>
     </main>
   );
 }

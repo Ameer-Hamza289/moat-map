@@ -29,3 +29,13 @@ Final answer format (markdown):
 - Then the details, using short sections, bullets or a table.
 - Cite sources inline as [n] and end with a "Sources" list of the URLs you actually used.
 - Say plainly what you could not find.`;
+
+// Which engine runs a goal: 'claude' (tool-use agent) or 'olostep' (search -> extract -> Answers, no LLM key).
+// AGENT_MODE=claude|olostep forces one; otherwise Olostep-only is used when no real Anthropic key is set.
+export function agentMode(): 'claude' | 'olostep' {
+  const forced = process.env.AGENT_MODE;
+  if (forced === 'claude' || forced === 'olostep') return forced;
+  const k = process.env.ANTHROPIC_API_KEY?.trim() ?? '';
+  const looksReal = k.startsWith('sk-ant-') && k.length > 40 && !k.includes('...');
+  return looksReal ? 'claude' : 'olostep';
+}

@@ -122,7 +122,7 @@ export async function mapSite(url: string, query?: string, topN = 20) {
 export async function quickAnswer(task: string, shape?: Record<string, string>) {
   if (MOCK) return { answer: `Mock answer to: ${task}`, sources: ['https://example.com'], credits: 0 };
   const body: Record<string, unknown> = { task };
-  if (shape) body.json = shape; // e.g. {"ceo": "", "founded": ""}; NOT_FOUND = unknown
+  if (shape) body.json_format = shape; // e.g. {"ceo": "", "founded": ""}; NOT_FOUND = unknown
   const r = await olo<any>('/answers', body);
   const res = r?.result ?? {};
   return { answer: parseJsonContent(res.json_content), sources: res.sources ?? [], credits: CREDITS.answer };

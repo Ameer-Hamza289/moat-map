@@ -14,6 +14,7 @@ const TOOL_LABEL: Record<string, string> = {
   extract: 'Extracting fields',
   list_site_urls: 'Mapping site',
   quick_answer: 'Quick answer',
+  synthesize: 'Writing cited answer (Olostep Answers)',
 };
 
 function describeInput(name: string, input: any): string {
