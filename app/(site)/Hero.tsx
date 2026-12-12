@@ -5,8 +5,9 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, useReducedMotion, useScroll, useTransform } from 'motion/react';
-import { ArrowRightIcon, CheckIcon, Loader2Icon } from 'lucide-react';
+import { ArrowRightIcon, Loader2Icon } from 'lucide-react';
 import WorkflowHero from './WorkflowHero';
+import CrawlField from './CrawlField';
 
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -21,8 +22,10 @@ const HERO_CSS = `
 .hero-word{display:inline-block;animation:hero-rise .55s ${EASE_OUT} both}
 .hero-underline{stroke-dasharray:1;stroke-dashoffset:1;animation:hero-draw .6s cubic-bezier(.65,0,.35,1) .55s forwards}
 .hero-drift{animation:hero-drift 18s ease-in-out infinite alternate}
+@keyframes hero-ticker{to{transform:translateX(-50%)}}
+.hero-ticker{animation:hero-ticker 28s linear infinite}
 @media (prefers-reduced-motion: reduce){
-  .hero-rise,.hero-word,.hero-drift{animation:none}
+  .hero-rise,.hero-word,.hero-drift,.hero-ticker{animation:none}
   .hero-underline{animation:none;stroke-dashoffset:0}
 }`;
 
@@ -31,6 +34,8 @@ const MODES = [
   { id: 'one', label: 'One competitor', placeholder: 'competitor.com', button: 'Research this rival' },
 ] as const;
 type ModeId = (typeof MODES)[number]['id'];
+
+const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'rival-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'rival-a.com/changelog'];
 
 const BEFORE = ['Find', 'where', 'your', 'rivals’', 'customers', 'are'];
 const AFTER = ['Build', 'that.'];
@@ -77,10 +82,13 @@ export default function Hero() {
         <div className="hero-drift size-[380px] rounded-full bg-white/60 blur-3xl" style={{ animationDelay: '-9s' }} />
       </motion.div>
 
+      <CrawlField />
+
       <div className="relative mx-auto max-w-6xl px-5 pt-28 pb-16 lg:pt-36">
-        <div className="max-w-3xl">
-          <p className={`hero-rise ${mono} mb-4 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
-            <span className="size-1.5 rounded-full bg-[#1D9BF0]" /> Competitor research, with receipts
+        <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
+          <p className={`hero-rise ${mono} mb-5 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
+            <span className="relative flex size-1.5"><span className="absolute inset-0 animate-ping rounded-full bg-[#1D9BF0] opacity-60 motion-reduce:hidden" /><span className="size-1.5 rounded-full bg-[#1D9BF0]" /></span>
+            Live web research · powered by Olostep
           </p>
 
           <h1 className={`${display} text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
@@ -95,60 +103,58 @@ export default function Hero() {
             {AFTER.map((w, i) => <span key={w}><span className="hero-word text-[#0A1F33]/35" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
           </h1>
 
-          <p className="hero-rise mt-5 max-w-xl text-lg leading-relaxed text-[#0A1F33]/70" style={{ animationDelay: '650ms' }}>
-            Paste your website. The agent finds your competitors, reads what their customers complain about, and hands back a cited plan for what to build next.
-          </p>
-
-          <div role="radiogroup" aria-label="What to analyze" className="hero-rise mt-8 inline-flex rounded-xl bg-white/60 p-1 ring-1 ring-[#0B3A5E]/10" style={{ animationDelay: '680ms' }}>
-            {MODES.map((x) => (
-              <button
-                key={x.id}
-                type="button"
-                role="radio"
-                aria-checked={mode === x.id}
+          {/* One card: what to analyze, then the URL */}
+          <form onSubmit={submit} className="hero-rise mt-10 w-full max-w-xl rounded-2xl bg-white/80 p-2 text-left shadow-[0_24px_50px_-24px_rgba(11,58,94,0.45)] ring-1 ring-[#0B3A5E]/10 backdrop-blur" style={{ animationDelay: '650ms' }}>
+            <div role="radiogroup" aria-label="What to analyze" className="flex gap-1 px-1 pb-2">
+              {MODES.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={mode === x.id}
+                  disabled={starting}
+                  onClick={() => setMode(x.id)}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === x.id ? 'bg-[#EAF6FE] text-[#0B6DB7]' : 'text-[#0A1F33]/55 hover:text-[#0A1F33]'}`}
+                >
+                  {x.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <label htmlFor="hero-url" className="sr-only">{mode === 'one' ? 'Competitor’s website' : 'Your startup’s website'}</label>
+              <input
+                ref={input}
+                id="hero-url"
+                name="startup"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
                 disabled={starting}
-                onClick={() => setMode(x.id)}
-                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === x.id ? 'bg-white text-[#0A1F33] shadow-sm' : 'text-[#0A1F33]/55 hover:text-[#0A1F33]'}`}
+                placeholder={m.placeholder}
+                autoComplete="url"
+                className="h-12 w-full rounded-xl border border-[#0B3A5E]/12 bg-white px-4 text-base outline-none transition focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/20 disabled:opacity-70 sm:flex-1"
+              />
+              <button
+                type="submit"
+                disabled={starting}
+                className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#0B3A5E] px-5 font-medium text-white transition hover:bg-[#0A2F4D] focus-visible:ring-4 focus-visible:ring-[#1D9BF0]/40 focus-visible:outline-none disabled:cursor-wait"
               >
-                {x.label}
+                {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>{m.button}<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
               </button>
-            ))}
-          </div>
-
-          <form onSubmit={submit} className="hero-rise mt-2.5 flex w-full max-w-xl flex-col gap-2 sm:flex-row" style={{ animationDelay: '700ms' }}>
-            <label htmlFor="hero-url" className="sr-only">{mode === 'one' ? 'Competitor’s website' : 'Your startup’s website'}</label>
-            <input
-              ref={input}
-              id="hero-url"
-              name="startup"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              disabled={starting}
-              placeholder={m.placeholder}
-              autoComplete="url"
-              className="h-12 w-full rounded-xl border border-[#0B3A5E]/15 bg-white px-4 text-base shadow-sm outline-none transition focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/20 disabled:opacity-70 sm:flex-1"
-            />
-            <button
-              type="submit"
-              disabled={starting}
-              className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#0B3A5E] px-5 font-medium text-white shadow-sm transition hover:bg-[#0A2F4D] focus-visible:ring-4 focus-visible:ring-[#1D9BF0]/40 focus-visible:outline-none disabled:cursor-wait"
-            >
-              {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>{m.button}<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
-            </button>
+            </div>
           </form>
 
-          <ul className="hero-rise mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm text-[#0A1F33]/60" style={{ animationDelay: '750ms' }}>
-            {['2–4 minutes per run', 'Every claim links to its source', 'No signup'].map((t) => (
-              <li key={t} className="flex items-center gap-1.5"><CheckIcon className="size-4 text-[#1D9BF0]" />{t}</li>
-            ))}
-          </ul>
+          {/* Below xl the floating pages are hidden: a ticker of what gets crawled instead */}
+          <div aria-hidden className="hero-rise mt-6 w-full max-w-xl overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_15%,#000_85%,transparent)] xl:hidden" style={{ animationDelay: '800ms' }}>
+            <div className="hero-ticker flex w-max gap-2">
+              {[...TICKER, ...TICKER].map((t, i) => (
+                <span key={i} className={`${mono} rounded-md bg-white/70 px-2 py-1 text-[11px] text-[#0A1F33]/55 ring-1 ring-[#0B3A5E]/8`}>{t}</span>
+              ))}
+            </div>
+          </div>
         </div>
 
-        <div className="mt-16 sm:mt-20">
+        <div className="mt-20 sm:mt-24">
           <WorkflowHero domain={short || undefined} fast={starting} onFastDone={go} />
-          <p className={`hero-rise ${mono} mt-8 text-center text-[11px] text-[#0A1F33]/45`} style={{ animationDelay: '1100ms' }}>
-            One run, start to finish · hover a step to see what it does · illustrative loop with sample data
-          </p>
         </div>
       </div>
     </section>
