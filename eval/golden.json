@@ -1,0 +1,29 @@
+{
+  "description": "Golden set for the Startup Strategy Agent. known_competitors are hand-curated domains of products that compete directly (Dec 2026). A discovered competitor counts as correct when its domain is on the list.",
+  "cases": [
+    {
+      "id": "cal",
+      "startup": "https://cal.com",
+      "category": "scheduling",
+      "known_competitors": ["calendly.com", "savvycal.com", "acuityscheduling.com", "youcanbook.me", "koalendar.com", "zcal.co", "tidycal.com", "doodle.com", "chilipiper.com", "hubspot.com", "oncehub.com", "setmore.com", "zoho.com", "simplybook.me", "vimcal.com", "reclaim.ai", "usemotion.com", "appointlet.com", "rallly.co", "lunacal.ai", "squarespace.com", "microsoft.com", "google.com"]
+    },
+    {
+      "id": "plausible",
+      "startup": "https://plausible.io",
+      "category": "privacy-friendly web analytics",
+      "known_competitors": ["usefathom.com", "simpleanalytics.com", "umami.is", "matomo.org", "posthog.com", "pirsch.io", "counter.dev", "goatcounter.com", "cloudflare.com", "google.com", "mixpanel.com", "amplitude.com", "heap.io", "vercel.com", "piwik.pro", "swetrix.com", "openpanel.dev", "usermaven.com", "beamanalytics.io", "tinylytics.app", "clicky.com", "statcounter.com"]
+    },
+    {
+      "id": "posthog",
+      "startup": "https://posthog.com",
+      "category": "product analytics",
+      "known_competitors": ["mixpanel.com", "amplitude.com", "heap.io", "pendo.io", "fullstory.com", "hotjar.com", "logrocket.com", "statsig.com", "launchdarkly.com", "google.com", "june.so", "segment.com", "optimizely.com", "growthbook.io", "smartlook.com", "mouseflow.com", "contentsquare.com", "sentry.io", "datadoghq.com", "matomo.org", "plausible.io", "userpilot.com", "openreplay.com", "highlight.io", "geteppo.com", "split.io", "kissmetrics.io"]
+    },
+    {
+      "id": "linear",
+      "startup": "https://linear.app",
+      "category": "issue tracking / project management",
+      "known_competitors": ["atlassian.com", "asana.com", "clickup.com", "monday.com", "shortcut.com", "height.app", "github.com", "gitlab.com", "notion.so", "notion.com", "trello.com", "plane.so", "jetbrains.com", "zenhub.com", "basecamp.com", "wrike.com", "teamwork.com", "airtable.com", "huly.io", "productboard.com", "smartsheet.com", "youtrack.cloud"]
+    }
+  ]
+}
