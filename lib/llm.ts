@@ -95,13 +95,22 @@ const WORKERS: Partial<Record<ProviderName, string[]>> = {
  * tier 'worker' returns a cheaper model for extraction steps (LLM_WORKER_MODELS, comma-separated, overrides);
  * pass a different `slot` to rotate between worker models.
  */
-export function getLLM(tier: 'main' | 'worker' = 'main', slot = 0): LLM | null {
+/**
+ * main: reasoning steps (gap analysis, plans, report writing).
+ * worker: extraction steps, rotated across models by slot to spread per-model rate limits.
+ * judge: evaluation only; defaults to the last worker model, a different model family from the writer
+ *        on Groq (qwen judging gpt-oss), to reduce self-preference bias. Override with LLM_JUDGE_MODEL.
+ */
+export function getLLM(tier: 'main' | 'worker' | 'judge' = 'main', slot = 0): LLM | null {
   const p = providerName();
   if (!p) return null;
   const cfg = PROVIDERS[p];
   const workers = (process.env.LLM_WORKER_MODELS?.split(',').map((m) => m.trim()).filter(Boolean) ?? WORKERS[p]) ?? [];
   const main = process.env.LLM_MODEL?.trim() || (p === 'claude' ? process.env.ANTHROPIC_MODEL : undefined) || cfg.defaultModel;
-  const model = tier === 'worker' && workers.length ? workers[slot % workers.length] : main;
+  const model =
+    tier === 'worker' && workers.length ? workers[slot % workers.length]
+    : tier === 'judge' ? process.env.LLM_JUDGE_MODEL?.trim() || workers.at(-1) || main
+    : main;
   const contextChars = Number(process.env.LLM_CONTEXT_CHARS) || cfg.contextChars;
   if (p === 'claude') return new ClaudeLLM(model, contextChars);
   const baseUrl = (process.env.LLM_BASE_URL?.trim() || cfg.baseUrl)!.replace(/\/$/, '');
