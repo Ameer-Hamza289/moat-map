@@ -2,6 +2,8 @@
 // Server-only. Never import this from a client component.
 // Docs: https://docs.olostep.com  ·  Base: https://api.olostep.com/v1
 
+import { current, recordSpan } from './telemetry';
+
 const BASE = 'https://api.olostep.com/v1';
 
 /** Approximate credit cost per call (from the Olostep pricing docs, Dec 2026). */
@@ -21,6 +23,9 @@ export const MOCK = process.env.OLOSTEP_MOCK === '1';
 // Cache survives across requests in one server process (dev server, one Vercel lambda instance).
 // Saves credits when you re-run the same demo. Swap for Redis/SQLite if you need persistence.
 const cache = new Map<string, unknown>();
+// Identical calls already in flight share one request (parallel agents often ask for the same page).
+const inflight = new Map<string, Promise<unknown>>();
+const TIMEOUT_MS = Number(process.env.OLOSTEP_TIMEOUT_MS ?? 90000);
 
 export class OlostepError extends Error {
   constructor(public status: number, public body: string) {
@@ -28,32 +33,85 @@ export class OlostepError extends Error {
   }
 }
 
+/** Upper-bound credit cost of a call, reserved against the run budget before it is sent. */
+export function estimateCredits(path: string, body?: any): number {
+  if (path.startsWith('/searches')) return CREDITS.search + (body?.scrape_options ? Number(body?.limit ?? 5) : 0);
+  if (path.startsWith('/scrapes')) return body?.llm_extract ? CREDITS.scrapeLlmExtract : CREDITS.scrape;
+  if (path.startsWith('/answers')) return CREDITS.answer;
+  if (path.startsWith('/maps')) return CREDITS.map;
+  if (path.startsWith('/crawls')) return Number(body?.max_pages ?? 10) * CREDITS.crawlPage;
+  return 0;
+}
+
+/** Actual credit cost once the response is known (a search is charged per link it scraped). */
+export function actualCredits(path: string, body: any, json: any): number {
+  if (path.startsWith('/searches')) return CREDITS.search + (body?.scrape_options ? (json?.result?.links?.length ?? 0) : 0);
+  return estimateCredits(path, body);
+}
+
 export async function olo<T = any>(path: string, body?: unknown, opts: { tries?: number; cache?: boolean } = {}): Promise<T> {
   const { tries = 3, cache: useCache = true } = opts;
   const key = `${path}::${JSON.stringify(body ?? null)}`;
-  if (useCache && cache.has(key)) return cache.get(key) as T;
+  const endpoint = path.split('?')[0];
+  if (useCache && cache.has(key)) {
+    recordSpan({ kind: 'olostep', endpoint, credits: 0, cached: true, ms: 0, ok: true });
+    return cache.get(key) as T;
+  }
+  if (useCache && inflight.has(key)) {
+    recordSpan({ kind: 'olostep', endpoint, credits: 0, cached: true, ms: 0, ok: true });
+    return inflight.get(key) as Promise<T>;
+  }
 
   const apiKey = process.env.OLOSTEP_API_KEY;
   if (!apiKey) throw new Error('OLOSTEP_API_KEY is not set (or set OLOSTEP_MOCK=1 to use fake data)');
 
-  for (let i = 0; ; i++) {
-    const res = await fetch(`${BASE}${path}`, {
-      method: body ? 'POST' : 'GET',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (res.ok) {
-      const json = (await res.json()) as T;
-      if (useCache) cache.set(key, json);
-      return json;
+  // Budget guardrail: reserve the worst-case cost against the current run's cap (throws BudgetExceeded).
+  const release = current()?.run.reserve(estimateCredits(path, body)) ?? (() => {});
+  const t0 = Date.now();
+  const p = (async () => {
+    for (let i = 0; ; i++) {
+      let res: Response;
+      try {
+        res = await fetch(`${BASE}${path}`, {
+          method: body ? 'POST' : 'GET',
+          headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: body ? JSON.stringify(body) : undefined,
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (e: any) {
+        // Timeouts and network errors are retryable.
+        if (i >= tries - 1) throw new OlostepError(0, `${e?.name === 'TimeoutError' ? `timeout after ${TIMEOUT_MS} ms` : e?.message ?? e}`);
+        await sleep(1000 * 2 ** i);
+        continue;
+      }
+      if (res.ok) {
+        const json = (await res.json()) as T;
+        if (useCache) cache.set(key, json);
+        return json;
+      }
+      const text = await res.text();
+      // 429 rate limit, 5xx and 504 scrape_poll_timeout are safe to retry
+      const retryable = res.status === 429 || res.status >= 500;
+      if (!retryable || i >= tries - 1) throw new OlostepError(res.status, text);
+      await sleep(1000 * 2 ** i);
     }
-    const text = await res.text();
-    // 429 rate limit, 5xx and 504 scrape_poll_timeout are safe to retry
-    const retryable = res.status === 429 || res.status >= 500;
-    if (!retryable || i >= tries - 1) throw new OlostepError(res.status, text);
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+  })();
+  if (useCache) inflight.set(key, p);
+  try {
+    const json = await p;
+    recordSpan({ kind: 'olostep', endpoint, credits: actualCredits(path, body, json), cached: false, ms: Date.now() - t0, ok: true });
+    return json;
+  } catch (e: any) {
+    // Failed calls are recorded at their estimated cost: Olostep may still charge for partial work.
+    recordSpan({ kind: 'olostep', endpoint, credits: e instanceof OlostepError && e.status >= 400 && e.status < 500 ? 0 : estimateCredits(path, body), cached: false, ms: Date.now() - t0, ok: false, error: String(e?.message ?? e).slice(0, 200) });
+    throw e;
+  } finally {
+    release();
+    inflight.delete(key);
   }
 }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** json_content is a JSON *string* in raw REST; parse defensively. */
 export function parseJsonContent(j: unknown): unknown {

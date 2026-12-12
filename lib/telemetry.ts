@@ -1,0 +1,126 @@
+// Run-scoped telemetry: one ledger per agent run with every Olostep call and LLM call as a span.
+// - Budget guardrail: Olostep calls reserve credits before they are sent; past the cap they throw BudgetExceeded.
+// - Cost report: credits and tokens per step and per model, priced in USD (lib/pricing.ts).
+// - Trace: the run's spans are written to .data/runs/<id>.json for debugging and evaluation.
+// Context flows through AsyncLocalStorage, so lib/olostep.ts and lib/llm.ts record spans without
+// threading a run object through every helper. Work is attributed to a step by wrapping it in run.step().
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { promises as fs } from 'fs';
+import path from 'path';
+import { llmUsd, olostepUsd } from './pricing';
+
+export type OlostepSpan = { kind: 'olostep'; step: string; endpoint: string; credits: number; cached: boolean; ms: number; ok: boolean; error?: string };
+export type LlmSpan = { kind: 'llm'; step: string; provider: string; model: string; inTokens: number; outTokens: number; ms: number; retries: number; ok: boolean; json: boolean; error?: string };
+export type SchemaSpan = { kind: 'schema'; step: string; name: string; ok: boolean; repaired: boolean; issues: number };
+export type Span = (OlostepSpan | LlmSpan | SchemaSpan) & { at: number };
+
+export class BudgetExceeded extends Error {
+  constructor(public cap: number, public spent: number, public want: number) {
+    super(`Olostep credit budget reached: ${spent} spent, ${want} more requested, cap ${cap}`);
+  }
+}
+
+export type StepCost = { step: string; credits: number; olostepCalls: number; cachedCalls: number; llmCalls: number; inTokens: number; outTokens: number; ms: number; usd: number };
+export type CostReport = {
+  runId: string;
+  ms: number;
+  credits: number;
+  creditCap: number;
+  olostepCalls: number;
+  cachedCalls: number;
+  llmCalls: number;
+  inTokens: number;
+  outTokens: number;
+  llmRetries: number;
+  schema: { checked: number; valid: number; repaired: number };
+  usd: { olostep: number; llm: number; total: number };
+  byStep: StepCost[];
+  byModel: { model: string; calls: number; inTokens: number; outTokens: number; usd: number }[];
+};
+
+const als = new AsyncLocalStorage<{ run: Run; step: string }>();
+
+export class Run {
+  readonly id: string;
+  readonly startedAt = Date.now();
+  readonly spans: Span[] = [];
+  private reserved = 0;
+
+  constructor(public kind: string, public input: string, public creditCap: number) {
+    this.id = `${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}`;
+  }
+
+  /** Run fn with every Olostep/LLM call inside it attributed to this run and step. */
+  step<T>(step: string, fn: () => Promise<T>): Promise<T> {
+    return als.run({ run: this, step }, fn);
+  }
+
+  get credits() { return this.spans.reduce((n, s) => n + (s.kind === 'olostep' ? s.credits : 0), 0); }
+  /** Credits spent plus credits reserved by calls still in flight. */
+  get committed() { return this.credits + this.reserved; }
+  canSpend(n: number) { return this.committed + n <= this.creditCap; }
+
+  reserve(n: number) {
+    if (!this.canSpend(n)) throw new BudgetExceeded(this.creditCap, this.committed, n);
+    this.reserved += n;
+    return () => { this.reserved -= n; };
+  }
+
+  record(span: Span) { this.spans.push(span); }
+
+  report(): CostReport {
+    const ol = this.spans.filter((s): s is OlostepSpan & { at: number } => s.kind === 'olostep');
+    const ll = this.spans.filter((s): s is LlmSpan & { at: number } => s.kind === 'llm');
+    const sc = this.spans.filter((s): s is SchemaSpan & { at: number } => s.kind === 'schema');
+    const steps = [...new Set(this.spans.map((s) => s.step))];
+    const byStep = steps.map((step) => {
+      const o = ol.filter((s) => s.step === step), l = ll.filter((s) => s.step === step);
+      const credits = sum(o.map((s) => s.credits));
+      const usd = olostepUsd(credits) + sum(l.map((s) => llmUsd(s.model, s.inTokens, s.outTokens)));
+      return {
+        step, credits, olostepCalls: o.length, cachedCalls: o.filter((s) => s.cached).length, llmCalls: l.length,
+        inTokens: sum(l.map((s) => s.inTokens)), outTokens: sum(l.map((s) => s.outTokens)),
+        ms: sum([...o, ...l].map((s) => s.ms)), usd: round(usd),
+      };
+    });
+    const models = [...new Set(ll.map((s) => s.model))];
+    const byModel = models.map((model) => {
+      const l = ll.filter((s) => s.model === model);
+      const inTokens = sum(l.map((s) => s.inTokens)), outTokens = sum(l.map((s) => s.outTokens));
+      return { model, calls: l.length, inTokens, outTokens, usd: round(llmUsd(model, inTokens, outTokens)) };
+    });
+    const credits = this.credits;
+    const usdLlm = sum(byModel.map((m) => m.usd)), usdOl = olostepUsd(credits);
+    return {
+      runId: this.id, ms: Date.now() - this.startedAt, credits, creditCap: this.creditCap,
+      olostepCalls: ol.length, cachedCalls: ol.filter((s) => s.cached).length, llmCalls: ll.length,
+      inTokens: sum(ll.map((s) => s.inTokens)), outTokens: sum(ll.map((s) => s.outTokens)), llmRetries: sum(ll.map((s) => s.retries)),
+      schema: { checked: sc.length, valid: sc.filter((s) => s.ok).length, repaired: sc.filter((s) => s.repaired).length },
+      usd: { olostep: round(usdOl), llm: round(usdLlm), total: round(usdOl + usdLlm) },
+      byStep, byModel,
+    };
+  }
+
+  /** Write the full trace (spans + cost report) to <dir>/<id>.json. Best effort. */
+  async save(dir = process.env.RUNS_DIR ?? path.join(process.cwd(), '.data', 'runs'), extra: Record<string, unknown> = {}) {
+    try {
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(dir, `${this.id}.json`);
+      await fs.writeFile(file, JSON.stringify({ id: this.id, kind: this.kind, input: this.input, cost: this.report(), ...extra, spans: this.spans }, null, 2));
+      return file;
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** The run and step the current async call belongs to, if any. */
+export function current() { return als.getStore() ?? null; }
+
+export function recordSpan(span: Omit<OlostepSpan, 'step'> | Omit<LlmSpan, 'step'> | Omit<SchemaSpan, 'step'>) {
+  const c = als.getStore();
+  if (c) c.run.record({ ...span, step: c.step, at: Date.now() } as Span);
+}
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const round = (n: number) => Math.round(n * 10000) / 10000;

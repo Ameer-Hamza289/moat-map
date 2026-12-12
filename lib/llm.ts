@@ -5,6 +5,7 @@
 // Pick one with LLM_PROVIDER; otherwise the first provider with a key wins.
 // With no key at all, providerName() returns null and the app runs Olostep-only.
 import Anthropic from '@anthropic-ai/sdk';
+import { recordSpan } from './telemetry';
 
 export type ProviderName = 'groq' | 'claude' | 'openai';
 
@@ -111,6 +112,8 @@ export function providerLabel(p: ProviderName | null): string {
   return p === 'claude' ? 'Claude' : p === 'groq' ? 'Groq' : p === 'openai' ? 'OpenAI-compatible LLM' : 'Olostep only';
 }
 
+const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 120000);
+
 // ---------- Claude (Anthropic SDK) ----------
 
 type AMsg = Anthropic.Beta.Messages.BetaMessageParam;
@@ -138,6 +141,7 @@ class ClaudeLLM implements LLM {
     });
 
     const system = req.json ? `${req.system}\n\nReply with one JSON object only, no prose and no code fences.` : req.system;
+    const t0 = Date.now();
     const response = await this.client.beta.messages.create({
       model: this.model,
       max_tokens: req.maxTokens ?? 16000,
@@ -154,7 +158,12 @@ class ClaudeLLM implements LLM {
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
       messages,
-    } as any);
+    } as any, { timeout: TIMEOUT_MS }).catch((e: any) => {
+      recordSpan({ kind: 'llm', provider: 'claude', model: this.model, inTokens: 0, outTokens: 0, ms: Date.now() - t0, retries: 0, ok: false, json: !!req.json, error: String(e?.message ?? e).slice(0, 200) });
+      throw e;
+    });
+    const u = (response as any).usage ?? {};
+    recordSpan({ kind: 'llm', provider: 'claude', model: this.model, inTokens: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), outTokens: u.output_tokens ?? 0, ms: Date.now() - t0, retries: 0, ok: true, json: !!req.json });
 
     const blocks = response.content as any[];
     const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
@@ -203,7 +212,15 @@ class OpenAICompatLLM implements LLM {
     }
     if (req.json) body.response_format = { type: 'json_object' };
 
-    const j = await this.post(body);
+    const t0 = Date.now();
+    let j: any, retries = 0;
+    try {
+      ({ j, retries } = await this.post(body));
+    } catch (e: any) {
+      recordSpan({ kind: 'llm', provider: this.provider, model: this.model, inTokens: 0, outTokens: 0, ms: Date.now() - t0, retries: e?.retries ?? 0, ok: false, json: !!req.json, error: String(e?.message ?? e).slice(0, 200) });
+      throw e;
+    }
+    recordSpan({ kind: 'llm', provider: this.provider, model: this.model, inTokens: j?.usage?.prompt_tokens ?? 0, outTokens: j?.usage?.completion_tokens ?? 0, ms: Date.now() - t0, retries, ok: true, json: !!req.json });
     const choice = j?.choices?.[0] ?? {};
     const msg = choice.message ?? {};
     const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((tc: any, i: number) => ({
@@ -219,17 +236,25 @@ class OpenAICompatLLM implements LLM {
     return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
   }
 
-  private async post(body: Record<string, unknown>, tries = 6): Promise<any> {
+  private async post(body: Record<string, unknown>, tries = 6): Promise<{ j: any; retries: number }> {
     for (let i = 0; ; i++) {
-      const res = await fetch(`${this.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) return res.json();
+      let res: Response;
+      try {
+        res = await fetch(`${this.baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+      } catch (e: any) {
+        if (i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)}: ${e?.name === 'TimeoutError' ? `timeout after ${TIMEOUT_MS} ms` : e?.message ?? e}`), { retries: i });
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+        continue;
+      }
+      if (res.ok) return { j: await res.json(), retries: i };
       const text = await res.text();
       const retryable = res.status === 429 || res.status >= 500; // 429 = per-minute token limit on Groq's free tier
-      if (!retryable || i >= tries - 1) throw new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`);
+      if (!retryable || i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`), { retries: i });
       const wait = Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** i;
       await new Promise((r) => setTimeout(r, Math.min(wait, 30000)));
     }
