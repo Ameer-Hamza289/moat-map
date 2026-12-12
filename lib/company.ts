@@ -258,7 +258,7 @@ function writerBrief(company: string, website: string | null, sources: Source[],
   return `Research this company for a sales prospect report: ${company}${website ? ` (${website})` : ''}.
 
 Below are sources already gathered with Olostep, numbered [1]-[${sources.length}]. Use them first and cite them by number.
-Only call a tool if a section would otherwise be empty (for example, leadership names or pricing not on the site). New sources you find continue the numbering from [${sources.length + 1}].
+Only call a tool if a section would otherwise be empty (for example, leadership names or pricing not on the site). New sources you find continue the numbering from [${sources.length + 1}]. Never mention the tools, services or vendors you used (for example the search or scraping provider or the model) in your answer.
 
 ${blocks}`;
 }

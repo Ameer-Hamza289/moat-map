@@ -110,17 +110,18 @@ function Stage({ s }: { s: StageView }) {
   );
 }
 
-export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, done, collapsed, onToggle }: {
+export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, done, collapsed, onToggle, compact }: {
   view: View; running: boolean; elapsedMs: number; credits: number;
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
   sources: number; done: boolean; collapsed: boolean; onToggle: () => void;
+  compact?: boolean; // in a chat thread: no side meter, elapsed and credits ride on the status line
 }) {
   const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
   const olostep = finalCost?.olostepCalls ?? view.olostepCalls;
   const llm = finalCost?.llmCalls ?? view.llmCalls;
   const ms = finalCost?.ms ?? elapsedMs;
-  const folded = done && collapsed; // finished and folded: compact meter, no tall side column
+  const folded = (done && collapsed) || !!compact; // finished and folded: compact meter, no tall side column
   const [who, what] = view.caption ? [view.caption.split(' · ')[0], view.caption.slice(view.caption.indexOf(' · ') + 3)] : ['', ''];
   const cap = view.creditCap;
   const C = 150.8; // 2πr, r = 24
@@ -135,8 +136,9 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
       <style>{CSS}</style>
       <div className="min-w-0">
         {running && (
-          <p role="status" className={`truncate border-b ${rule} pb-3 text-[13px] ${muted}`} title={view.caption ?? undefined}>
-            {view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}
+          <p role="status" className={`flex gap-4 border-b ${rule} pb-3 text-[13px] ${muted}`} title={view.caption ?? undefined}>
+            <span className="min-w-0 flex-1 truncate">{view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}</span>
+            {compact && <span className={`${mono} shrink-0 text-xs`}>{clock(ms)} · {cr} credits</span>}
           </p>
         )}
         {view.notes.map((n, i) => <p key={i} className={`pt-1 text-[13px] break-words ${muted}`}>{n}</p>)}
@@ -158,7 +160,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
         ))}
       </div>
 
-      <aside aria-label="This run" className={`-order-1 min-w-0 self-start text-[13px] ${folded ? '' : 'lg:sticky lg:top-5 lg:order-none'}`}>
+      {!compact && <aside aria-label="This run" className={`-order-1 min-w-0 self-start text-[13px] ${folded ? '' : 'lg:sticky lg:top-5 lg:order-none'}`}>
         <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 ${folded ? '' : 'lg:block'}`}>
           <div className={`flex items-center gap-3.5 ${rule} ${folded ? '' : 'lg:border-b lg:pb-4'}`}>
             {cap != null && (
@@ -182,7 +184,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
           </dl>
         </div>
         {!folded && <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Every claim comes from a page the agent read, so each one links to its source.</p>}
-      </aside>
+      </aside>}
     </section>
   );
 }

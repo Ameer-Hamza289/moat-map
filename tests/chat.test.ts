@@ -59,3 +59,24 @@ describe('chat model', () => {
     expect(buildFollowUpGoal([first], 'q'.repeat(5000)).length).toBeLessThanOrEqual(4000);
   });
 });
+
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import Thread from '../app/analyze/Thread';
+
+describe('Thread', () => {
+  it('renders a finished strategy turn and a running follow-up, no vendor words', () => {
+    const turns = [
+      t({ id: '1', kind: 'strategy', text: 'cal.com', final: fixture, credits: 118, collapsed: true, steps: [{ kind: 'tool', id: 'r', name: 'read_url', input: { url: 'https://cal.com' }, summary: 'ok', credits: 1, ok: true }] }),
+      t({ id: '2', text: 'How does Calendly price enterprise?', running: true, steps: [{ kind: 'tool', id: 'w', name: 'web_search', input: { query: 'calendly enterprise pricing' } }] }),
+    ];
+    const html = renderToString(createElement(Thread, { turns, hasLlm: true, onToggle() {}, onRetry() {} }));
+    expect(html).toContain('cal.com');
+    expect(html).toContain('How does Calendly price enterprise?');
+    expect(html).toContain('Cal.com');
+    expect(html.match(/<b>Done<\/b>/g)).toHaveLength(1);
+    expect(html.match(/role="status"/g)).toHaveLength(1);
+    expect(html).toContain('Session');
+    expect(html).not.toMatch(/Olostep|LLM|Groq|\/v1\//);
+  });
+});

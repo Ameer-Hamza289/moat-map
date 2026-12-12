@@ -35,7 +35,8 @@ Final answer format (markdown):
 - A one-line answer or recommendation first.
 - Then the details, using short sections, bullets or a table.
 - Cite sources inline as [n] and end with a "Sources" list of the URLs you actually used.
-- Say plainly what you could not find.`;
+- Say plainly what you could not find.
+- Never mention the tools, services or vendors you used (for example the search or scraping provider or the model) in your answer.`;
 
 // Company research: Olostep gathering + writer step share this credit cap (~45 gather + ~20 write by default).
 export const COMPANY_MAX_CREDITS = Number(process.env.COMPANY_MAX_CREDITS ?? 100);
@@ -55,7 +56,7 @@ Write the final report in markdown with exactly these sections:
 ## Outreach angles  (3 bullets: a specific hook from the research and why it matters to them)
 ## Sources  (numbered list: n. URL)
 
-Rules: cite every fact inline as [n] (plain ASCII square brackets) using the source numbers, on every bullet and every paragraph (a critic removes uncited bullets). Never invent facts, names or numbers. If a section has no support in the sources, write "Not found." Keep it tight: about 350-500 words before Sources.`;
+Rules: cite every fact inline as [n] (plain ASCII square brackets) using the source numbers, on every bullet and every paragraph (a critic removes uncited bullets). Never invent facts, names or numbers. If a section has no support in the sources, write "Not found." Keep it tight: about 350-500 words before Sources. Never mention the tools, services or vendors you used (for example the search or scraping provider or the model) in your answer.`;
 
 // Which engine runs: 'llm' (Groq / Claude agent) or 'olostep' (Olostep-only, no LLM key).
 // LLM_PROVIDER=groq|claude|openai|none (or AGENT_MODE=olostep) forces it; see lib/llm.ts.

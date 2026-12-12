@@ -22,10 +22,6 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
             </form>
           ) : <span />}
         </div>
-        <h1 className="mt-11 font-[family-name:var(--font-display)] text-4xl leading-[1.05] font-bold tracking-tight sm:text-[40px]">
-          Competitive strategy, researched for you.
-        </h1>
-        <p className="mt-2.5 max-w-[560px] text-[#0A1F33]/55">Give it your startup&apos;s site. The agent plans the research, reads the live web, and turns it into a cited brief.</p>
       </header>
       <ResearchApp hasLlm={!!llm} initialStartup={startup} initialMode={mode === 'one' ? 'one' : 'strategy'} />
       <footer className="mt-10 font-[family-name:var(--font-mono)] text-xs text-[#0A1F33]/55">
