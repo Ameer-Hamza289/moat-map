@@ -7,7 +7,8 @@ import type { AgentEvent } from '@/lib/agent';
 type Step =
   | { kind: 'thinking' | 'text'; text: string }
   | { kind: 'tool'; id: string; name: string; input: unknown; summary?: string; credits?: number; ok?: boolean };
-type Final = Extract<AgentEvent, { type: 'final' }> & { meta?: { company: string; website: string | null } };
+type Report = { company: string; website: string | null; text: string; sources: string[] };
+type Final = Extract<AgentEvent, { type: 'final' }> & { meta?: { company: string; website: string | null }; reports?: Report[] };
 type Email = { subject: string; body: string; writer: string; credits: number };
 
 const TOOL_LABEL: Record<string, string> = {
@@ -19,15 +20,21 @@ const TOOL_LABEL: Record<string, string> = {
   extract: 'Extracting fields',
   quick_answer: 'Quick answer',
   synthesize: 'Writing the report (Olostep Answers)',
+  hiring_signals: 'Extracting hiring signals (Olostep llm_extract)',
+  critic: 'Checking every claim has a source',
+  compare: 'Writing the side-by-side comparison',
 };
 
 function describeInput(input: any): string {
   if (!input) return '';
-  return input.query ?? input.url ?? input.question ?? JSON.stringify(input).slice(0, 120);
+  return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
 }
 
-export default function ResearchApp({ examples, writer }: { examples: string[]; writer: string }) {
+export default function ResearchApp({ examples, compareExamples, writer }: { examples: string[]; compareExamples: [string, string][]; writer: string }) {
   const [company, setCompany] = useState('');
+  const [mode, setMode] = useState<'one' | 'compare'>('one');
+  const [companyB, setCompanyB] = useState('');
+  const [tab, setTab] = useState(0); // compare mode: 0 = comparison, 1 = A, 2 = B
   const [steps, setSteps] = useState<Step[]>([]);
   const [final, setFinal] = useState<Final | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,17 +49,18 @@ export default function ResearchApp({ examples, writer }: { examples: string[]; 
   const [emailError, setEmailError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  async function run(c: string) {
-    if (!c.trim() || running) return;
+  async function run(c: string, b?: string) {
+    const compare = mode === 'compare';
+    if (!c.trim() || running || (compare && !b?.trim())) return;
     setCompany(c);
-    setSteps([]); setFinal(null); setError(null); setCredits(0); setEmail(null); setEmailError(null); setRunning(true);
+    setSteps([]); setFinal(null); setError(null); setCredits(0); setEmail(null); setEmailError(null); setTab(0); setRunning(true);
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      const res = await fetch('/api/research', {
+      const res = await fetch(compare ? '/api/compare' : '/api/research', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ company: c }),
+        body: JSON.stringify(compare ? { a: c, b } : { company: c }),
         signal: ac.signal,
       });
       if (!res.ok || !res.body) throw new Error(`Request failed: ${res.status} ${await res.text()}`);
@@ -96,14 +104,19 @@ export default function ResearchApp({ examples, writer }: { examples: string[]; 
     }
   }
 
+  // What the report panel and the outreach panel use: the single report, or the selected compare tab.
+  const reportFor = (f: Final): { company: string; text: string } | null =>
+    f.reports ? (tab > 0 ? f.reports[tab - 1] : null) : { company: f.meta?.company ?? company, text: f.text };
+  const current = final ? reportFor(final) : null;
+
   async function writeEmail() {
-    if (!final || emailBusy) return;
+    if (!final || !current || emailBusy) return;
     setEmailBusy(true); setEmailError(null); setCopied(false);
     try {
       const res = await fetch('/api/outreach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ company: final.meta?.company ?? company, report: final.text, sender }),
+        body: JSON.stringify({ company: current.company, report: current.text, sender }),
       });
       const j = await res.json();
       if (!res.ok) throw new Error(j?.error ?? `Request failed: ${res.status}`);
@@ -119,21 +132,31 @@ export default function ResearchApp({ examples, writer }: { examples: string[]; 
 
   return (
     <section>
-      <form onSubmit={(ev) => { ev.preventDefault(); run(company); }} className="search">
+      <div className="modes">
+        <button className={mode === 'one' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('one')}>Research a company</button>
+        <button className={mode === 'compare' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('compare')}>Compare two</button>
+      </div>
+      <form onSubmit={(ev) => { ev.preventDefault(); run(company, companyB); }} className="search">
         <input
           value={company}
           onChange={(ev) => setCompany(ev.target.value)}
           placeholder="Company name or website, e.g. Linear or posthog.com"
           autoFocus
         />
-        <button type="submit" disabled={running || !company.trim()}>{running ? 'Researching…' : 'Research'}</button>
+        {mode === 'compare' && <span className="vs">vs</span>}
+        {mode === 'compare' && <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" />}
+        <button type="submit" disabled={running || !company.trim() || (mode === 'compare' && !companyB.trim())}>{running ? 'Researching…' : mode === 'compare' ? 'Compare' : 'Research'}</button>
         {running && <button type="button" className="ghost" onClick={() => abortRef.current?.abort()}>Stop</button>}
       </form>
       <div className="row">
         <div className="examples">
-          {examples.map((ex) => (
-            <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
-          ))}
+          {mode === 'one'
+            ? examples.map((ex) => (
+                <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
+              ))
+            : compareExamples.map(([x, y]) => (
+                <button key={x + y} className="chip" disabled={running} onClick={() => { setCompany(x); setCompanyB(y); run(x, y); }}>{x} vs {y}</button>
+              ))}
         </div>
       </div>
       <p className="muted small">Writer: {writer} · Olostep credits this run: <b>{credits}</b></p>
@@ -170,18 +193,25 @@ export default function ResearchApp({ examples, writer }: { examples: string[]; 
       {final && (
         <div className="grid">
           <article className="result">
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{final.text}</ReactMarkdown>
+            {final.reports && (
+              <div className="tabs">
+                {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => (
+                  <button key={t + i} className={tab === i ? 'tab on' : 'tab'} onClick={() => { setTab(i); setEmail(null); }}>{t}</button>
+                ))}
+              </div>
+            )}
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: (p) => <a {...p} target="_blank" rel="noreferrer" /> }}>{current?.text ?? final.text}</ReactMarkdown>
             <p className="muted small">{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
           </article>
 
           <aside className="outreach">
             <h3>Personalized outreach</h3>
-            <p className="muted small">Written only from the cited report on the left.</p>
+            <p className="muted small">{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
             <label>Your name<input value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></label>
             <label>Your company<input value={sender.company} onChange={(e) => setSender({ ...sender, company: e.target.value })} placeholder="Acme Analytics" /></label>
             <label>What you offer<textarea rows={2} value={sender.offer} onChange={(e) => setSender({ ...sender, offer: e.target.value })} placeholder="Usage-based billing analytics for dev-tool companies" /></label>
             <label>Goal<input value={sender.goal} onChange={(e) => setSender({ ...sender, goal: e.target.value })} /></label>
-            <button onClick={writeEmail} disabled={emailBusy}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</button>
+            <button onClick={writeEmail} disabled={emailBusy || !current}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</button>
             {emailError && <div className="error">{emailError}</div>}
             {email && (
               <div className="email">

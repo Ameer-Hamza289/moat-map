@@ -7,6 +7,7 @@ export const APP_TAGLINE = 'Type a company name or URL. Olostep reads its site a
 
 // One-click demo companies (name or URL).
 export const EXAMPLE_COMPANIES = ['Linear', 'https://posthog.com', 'Cal.com'];
+export const EXAMPLE_COMPARISONS: [string, string][] = [['Linear', 'https://posthog.com']];
 
 // Example goals shown as one-click buttons in the UI (your demo flow).
 export const EXAMPLE_GOALS = [
@@ -47,10 +48,11 @@ Write the final report in markdown with exactly these sections:
 ## Pricing  (plan names, prices, billing basis; say "not public" if so)
 ## Team and leadership  (founders and executives with titles; headcount if known)
 ## Recent news  (dated bullets, newest first)
+## Hiring signals  (from the SIGNALS source: open roles, teams hiring, locations, and one line on what it suggests about their priorities; "Not found." if there is no SIGNALS source)
 ## Outreach angles  (3 bullets: a specific hook from the research and why it matters to them)
 ## Sources  (numbered list: n. URL)
 
-Rules: cite every fact inline as [n] using the source numbers. Never invent facts, names or numbers. If a section has no support in the sources, write "Not found." Keep it tight: about 350-500 words before Sources.`;
+Rules: cite every fact inline as [n] (plain ASCII square brackets) using the source numbers, on every bullet and every paragraph (a critic removes uncited bullets). Never invent facts, names or numbers. If a section has no support in the sources, write "Not found." Keep it tight: about 350-500 words before Sources.`;
 
 // Which engine runs: 'llm' (Groq / Claude agent) or 'olostep' (Olostep-only, no LLM key).
 // LLM_PROVIDER=groq|claude|openai|none (or AGENT_MODE=olostep) forces it; see lib/llm.ts.

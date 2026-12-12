@@ -30,17 +30,27 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
   const messages: ChatMessage[] = [{ role: 'user', content: goal }];
   const sources = new Set<string>(opts.sources ?? []);
   let credits = opts.creditsSpent ?? 0;
-  const toolChars = Math.max(2000, Math.floor(llm.contextChars / 3));
+  const toolChars = Math.max(1500, Math.floor(llm.contextChars / 6));
 
   for (let step = 1; step <= maxSteps; step++) {
     const lastStep = step === maxSteps;
-    const res = await llm.chat({
-      system: opts.system ?? SYSTEM_PROMPT,
-      messages,
-      tools: TOOLS,
-      // On the last allowed step, forbid tools so the agent must answer.
-      toolChoice: lastStep ? 'none' : 'auto',
-    });
+    const ask = () =>
+      llm.chat({
+        system: opts.system ?? SYSTEM_PROMPT,
+        messages,
+        tools: TOOLS,
+        // On the last allowed step, forbid tools so the agent must answer.
+        toolChoice: lastStep ? 'none' : 'auto',
+      });
+    let res;
+    try {
+      res = await ask();
+    } catch (e: any) {
+      // Request too large (Groq free tier: ~8k tokens per request): shrink earlier tool results and retry once.
+      if (!/\b413\b|too large|context length/i.test(String(e?.message))) throw e;
+      for (const m of messages) if (m.role === 'tool') for (const r of m.results) r.content = r.content.slice(0, 700);
+      res = await ask();
+    }
     messages.push(res.message);
 
     if (res.thinking) yield { type: 'thinking', text: res.thinking };

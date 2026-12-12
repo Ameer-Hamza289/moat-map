@@ -1,4 +1,4 @@
-import { APP_NAME, APP_TAGLINE, EXAMPLE_COMPANIES } from '@/lib/config';
+import { APP_NAME, APP_TAGLINE, EXAMPLE_COMPANIES, EXAMPLE_COMPARISONS } from '@/lib/config';
 import { getLLM, providerLabel } from '@/lib/llm';
 import ResearchApp from './ResearchApp';
 
@@ -13,7 +13,7 @@ export default function Page() {
         <h1>{APP_NAME}</h1>
         <p className="muted">{APP_TAGLINE}</p>
       </header>
-      <ResearchApp examples={EXAMPLE_COMPANIES} writer={writer} />
+      <ResearchApp examples={EXAMPLE_COMPANIES} compareExamples={EXAMPLE_COMPARISONS} writer={writer} />
       <footer className="muted">
         Web data by Olostep (search, maps, scrapes{llm ? '' : ', Answers'}) · writing by {llm ? providerLabel(llm.provider) : 'Olostep Answers'}
       </footer>

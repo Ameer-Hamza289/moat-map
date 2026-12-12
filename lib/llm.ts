@@ -202,7 +202,7 @@ class OpenAICompatLLM implements LLM {
     return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
   }
 
-  private async post(body: Record<string, unknown>, tries = 4): Promise<any> {
+  private async post(body: Record<string, unknown>, tries = 6): Promise<any> {
     for (let i = 0; ; i++) {
       const res = await fetch(`${this.baseUrl}/chat/completions`, {
         method: 'POST',

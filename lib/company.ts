@@ -5,10 +5,32 @@
 import type { AgentEvent } from './agent';
 import { runAgent } from './agent';
 import { getLLM, providerLabel } from './llm';
-import { searchWeb, mapSite, readUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
+import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
+import { critique } from './critic';
 import { COMPANY_SYSTEM_PROMPT, COMPANY_MAX_CREDITS } from './config';
 
-export type Source = { n: number; url: string; title?: string; kind: 'site' | 'news' | 'web'; content: string };
+export type Source = { n: number; url: string; title?: string; kind: 'site' | 'news' | 'web' | 'signals'; content: string };
+
+export type HiringSignals = {
+  hiring?: boolean;
+  open_roles_count?: number | string;
+  departments?: string[];
+  notable_roles?: string[];
+  locations?: string[];
+  remote_policy?: string;
+};
+const CAREERS_RE = /\/(careers|jobs|join|join-us|work-with-us|hiring)(\/|$|\?)/i;
+const SIGNALS_SCHEMA = {
+  type: 'object',
+  properties: {
+    hiring: { type: 'boolean', description: 'Is the company currently hiring?' },
+    open_roles_count: { type: 'number', description: 'Number of open roles listed on the page' },
+    departments: { type: 'array', items: { type: 'string' }, description: 'Teams or departments with open roles' },
+    notable_roles: { type: 'array', items: { type: 'string' }, description: 'Up to 8 job titles, most senior or strategic first' },
+    locations: { type: 'array', items: { type: 'string' } },
+    remote_policy: { type: 'string', description: 'Remote, hybrid or on-site, as stated' },
+  },
+};
 export type CompanyMeta = { company: string; website: string | null };
 
 // Hosts that are never "the company's own site".
@@ -25,6 +47,17 @@ const PAGE_PATTERNS: { key: string; re: RegExp }[] = [
 const SKIP_PATH = /^\/(de|fr|es|ja|pt|it|ko|zh|nl)(-[a-z]{2})?\/|^\/(handbook|blog|docs|doc|changelog|careers|jobs|legal|tutorials|help|support|community|templates|integrations)\//i;
 const depth = (u: string) => new URL(u).pathname.split('/').filter(Boolean).length;
 const EXTRA_PAGES = Number(process.env.COMPANY_EXTRA_PAGES ?? 3);
+
+// Finished reports, reused for an hour by the compare view (in memory, per server process).
+const reportCache = new Map<string, { at: number; report: CompanyMeta & { text: string; sources: string[] } }>();
+const keyOf = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+export function cachedReport(input: string) {
+  const hit = reportCache.get(keyOf(input));
+  return hit && Date.now() - hit.at < 60 * 60 * 1000 ? hit : null;
+}
+function remember(input: string, meta: CompanyMeta, text: string, sources: string[]) {
+  reportCache.set(keyOf(input), { at: Date.now(), report: { ...meta, text, sources } });
+}
 
 export function looksLikeUrl(s: string): boolean {
   return /^https?:\/\//i.test(s.trim()) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(s.trim());
@@ -92,12 +125,13 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
 
   // 2. Map the site and pick the pages that answer our questions.
   const pages: { key: string; url: string }[] = [];
+  let careersUrl: string | null = null;
   if (website) {
     pages.push({ key: 'home', url: website });
     steps++;
     yield { type: 'tool_call', id: 'map', name: 'list_site_urls', input: { url: website } };
     try {
-      const m = await mapSite(website, 'pricing plans about company team leadership products features customers', 60);
+      const m = await mapSite(website, 'pricing plans about company team leadership products features customers careers jobs', 80);
       credits += m.credits;
       const sameSite = m.urls.filter((u) => { try { return new URL(u).hostname.replace(/^www\./, '') === new URL(website!).hostname.replace(/^www\./, ''); } catch { return false; } });
       for (const p of PAGE_PATTERNS) {
@@ -108,7 +142,11 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
           .sort((a, b) => depth(a) - depth(b) || a.length - b.length)[0];
         if (hit && !pages.some((x) => x.url === hit)) pages.push({ key: p.key, url: hit });
       }
-      yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: `Mapped ${m.urls.length} URLs; reading ${pages.map((p) => p.key).join(', ')}`, credits: m.credits, ok: true };
+      careersUrl =
+        sameSite.filter((u) => CAREERS_RE.test(new URL(u).pathname + '/')).sort((a, b) => depth(a) - depth(b) || a.length - b.length)[0] ??
+        m.urls.find((u) => /(ashbyhq|greenhouse\.io|lever\.co|workable|recruitee|teamtailor)\./i.test(u)) ??
+        null;
+      yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: `Mapped ${m.urls.length} URLs; reading ${pages.map((p) => p.key).join(', ')}${careersUrl ? ' + careers' : ''}`, credits: m.credits, ok: true };
     } catch (e: any) {
       yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: `Error: ${e?.message ?? e}`, credits: 0, ok: false };
     }
@@ -121,10 +159,11 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
   const host = website ? new URL(website).hostname.replace(/^www\./, '') : '';
   const newsQuery = `${company} ${host || 'company'} news ${new Date().getFullYear()}`;
   yield { type: 'tool_call', id: 'news', name: 'news_search', input: { query: newsQuery } };
+  if (careersUrl) yield { type: 'tool_call', id: 'signals', name: 'hiring_signals', input: { url: careersUrl } };
 
   // News = third-party coverage, or the company's own blog/press posts.
   const isNews = (h: SearchHit) => !!h.url && (!host || !h.url.includes(host) || /blog|news|press|changelog/.test(h.url));
-  const [reads, news] = await Promise.all([
+  const [reads, news, signals] = await Promise.all([
     Promise.all(
       pages.map(async (p) => {
         try { const r = await readUrl(p.url); return { p, ok: true, md: r.markdown, cost: r.credits, err: '' }; }
@@ -139,6 +178,12 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
         return { ok: true, hits: [...r.hits, ...r2.hits], cost: r.credits + r2.credits, err: '' };
       })
       .catch((e: any) => ({ ok: false, hits: [] as SearchHit[], cost: 0, err: String(e?.message ?? e) })),
+    // Hiring signals: Olostep's LLM extraction turns the careers page into typed fields (10 credits).
+    careersUrl
+      ? extractFromUrl(careersUrl, SIGNALS_SCHEMA, `List the open roles on this careers page for ${company}. Count them, group by team, and note locations and remote policy.`)
+          .then((r) => ({ ok: true, data: (r.data && typeof r.data === 'object' ? r.data : {}) as HiringSignals, cost: r.credits, err: '' }))
+          .catch((e: any) => ({ ok: false, data: null as HiringSignals | null, cost: 0, err: String(e?.message ?? e) }))
+      : Promise.resolve(null),
   ]);
 
   for (const r of reads) {
@@ -150,6 +195,19 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
   const newsHits = news.hits.filter(isNews);
   for (const h of newsHits) addSource({ url: h.url, title: h.title, kind: 'news', content: clip(`${h.description ?? ''}\n\n${tidy(h.content ?? '')}`, 2000) });
   yield { type: 'tool_result', id: 'news', name: 'news_search', summary: news.ok ? `${newsHits.length} news results` : `Error: ${news.err}`, credits: news.cost, ok: news.ok };
+
+  let hiring: HiringSignals | null = null;
+  if (signals && careersUrl) {
+    credits += signals.cost;
+    hiring = signals.data;
+    const roles = hiring?.open_roles_count ?? hiring?.notable_roles?.length;
+    if (hiring && hasSignals(hiring)) addSource({ url: careersUrl, title: `${company} careers page (hiring signals)`, kind: 'signals', content: signalsText(hiring) });
+    yield {
+      type: 'tool_result', id: 'signals', name: 'hiring_signals',
+      summary: signals.ok ? (hiring && hasSignals(hiring) ? `${roles ?? 'Some'} open roles${hiring.departments?.length ? ` in ${hiring.departments.slice(0, 4).join(', ')}` : ''}` : 'No roles listed on the page') : `Error: ${signals.err}`,
+      credits: signals.cost, ok: signals.ok,
+    };
+  }
 
   const meta: CompanyMeta = { company, website };
   if (!sources.length) {
@@ -168,23 +226,34 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
       creditsSpent: credits,
       sources: sources.map((s) => s.url),
     })) {
-      if (e.type === 'final') yield { ...e, steps: steps + e.steps, meta };
-      else yield e;
+      if (e.type !== 'final') { yield e; continue; }
+      // Critic: every factual line must cite a real source, or it is dropped / flagged.
+      yield { type: 'tool_call', id: 'critic', name: 'critic', input: { check: 'citations' } };
+      const c = critique(e.text);
+      yield { type: 'tool_result', id: 'critic', name: 'critic', summary: c.summary, credits: 0, ok: true };
+      // The writer's "# Title" has the company's real casing ("PostHog", not "Posthog").
+      const title = c.text.match(/^#\s+(.{2,60})$/m)?.[1]?.trim();
+      if (title && title.toLowerCase().replace(/\W/g, '') === company.toLowerCase().replace(/\W/g, '')) meta.company = title;
+      remember(input, meta, c.text, e.sources);
+      yield { ...e, text: c.text, steps: steps + e.steps + 1, meta };
     }
     return;
   }
 
-  yield* olostepWriter(company, website, sources, credits, steps + 1, meta);
+  for await (const e of olostepWriter(company, website, sources, credits, steps + 1, meta, hiring)) {
+    if (e.type === 'final') remember(input, meta, e.text, e.sources);
+    yield e;
+  }
 }
 
 function writerBrief(company: string, website: string | null, sources: Source[], budget: number): string {
   // Split the model's budget: ~65% for the company's own pages, ~35% for news.
   const site = sources.filter((s) => s.kind === 'site');
-  const news = sources.filter((s) => s.kind !== 'site');
+  const news = sources.filter((s) => s.kind === 'news' || s.kind === 'web');
   const per = (s: Source) =>
     s.kind === 'site' ? Math.floor((budget * (news.length ? 0.65 : 1)) / Math.max(site.length, 1)) : Math.floor((budget * 0.35) / Math.max(news.length, 1));
   const blocks = sources
-    .map((s) => `[${s.n}] ${s.kind === 'news' ? 'NEWS' : 'SITE'} · ${s.title ?? ''}\nURL: ${s.url}\n${clip(s.content, per(s))}`)
+    .map((s) => `[${s.n}] ${s.kind.toUpperCase()} · ${s.title ?? ''}\nURL: ${s.url}\n${clip(s.content, s.kind === 'signals' ? 1500 : per(s))}`)
     .join('\n\n---\n\n');
   return `Research this company for a sales prospect report: ${company}${website ? ` (${website})` : ''}.
 
@@ -196,7 +265,7 @@ ${blocks}`;
 
 // ---------- Olostep-only writer (no LLM key) ----------
 
-async function* olostepWriter(company: string, website: string | null, sources: Source[], credits: number, steps: number, meta: CompanyMeta): AsyncGenerator<AgentEvent & { meta?: CompanyMeta }> {
+async function* olostepWriter(company: string, website: string | null, sources: Source[], credits: number, steps: number, meta: CompanyMeta, hiring: HiringSignals | null): AsyncGenerator<AgentEvent & { meta?: CompanyMeta }> {
   yield { type: 'tool_call', id: 'write', name: 'synthesize', input: { question: `Company report: ${company}` } };
   const context = sources
     .filter((s) => s.kind === 'site')
@@ -248,8 +317,31 @@ ${context}`;
     sec('Team and leadership', ans.team_and_leadership) + ` ${siteRefs('about')}`,
     ok(ans.funding_and_size) ? sec('Funding and size', ans.funding_and_size) : '',
     `## Recent news\n${ok(ans.recent_news) ? `${String(ans.recent_news).trim()}\n\n` : ''}${news.map((s) => `- ${s.title ?? s.url} [${s.n}]`).join('\n') || '_None found._'}`,
+    hiringSection(hiring, sources.find((s) => s.kind === 'signals')),
     ok(ans.outreach_angles) ? sec('Outreach angles', ans.outreach_angles) : '',
     `## Sources\n${sources.map((s) => `${s.n}. ${s.url}`).join('\n')}`,
   ];
   yield { type: 'final', text: parts.filter(Boolean).join('\n\n'), sources: sources.map((s) => s.url), credits, steps, meta };
+}
+
+// ---------- Hiring signals helpers ----------
+
+function hasSignals(h: HiringSignals): boolean {
+  return !!(h.notable_roles?.length || h.departments?.length || Number(h.open_roles_count) > 0);
+}
+
+function signalsText(h: HiringSignals): string {
+  return [
+    `Hiring: ${h.hiring === false ? 'no' : 'yes'}`,
+    h.open_roles_count != null ? `Open roles: ${h.open_roles_count}` : '',
+    h.departments?.length ? `Teams hiring: ${h.departments.join(', ')}` : '',
+    h.notable_roles?.length ? `Roles: ${h.notable_roles.slice(0, 8).join('; ')}` : '',
+    h.locations?.length ? `Locations: ${h.locations.slice(0, 8).join(', ')}` : '',
+    h.remote_policy ? `Remote policy: ${h.remote_policy}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+function hiringSection(h: HiringSignals | null, src?: Source): string {
+  if (!h || !src || !hasSignals(h)) return `## Hiring signals\n_No open roles found on a careers page._`;
+  return `## Hiring signals\n${signalsText(h).split('\n').map((l) => `- ${l} [${src.n}]`).join('\n')}`;
 }

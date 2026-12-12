@@ -35,3 +35,8 @@ button.link { background:none; border:none; color:var(--accent); padding:0; marg
 .outreach label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--muted); }
 .email { border-top:1px solid var(--line); padding-top:12px; display:flex; flex-direction:column; gap:8px; }
 .email pre { white-space:pre-wrap; font:inherit; margin:0; background:#f9fafb; border:1px solid var(--line); border-radius:8px; padding:12px; }
+.modes, .tabs { display:flex; gap:6px; margin-bottom:12px; flex-wrap:wrap; }
+.tab { background:transparent; color:var(--fg); border:1px solid var(--line); font-size:13px; padding:6px 12px; }
+.tab.on { background:var(--accent); color:#fff; border-color:var(--accent); }
+.tabs { margin-top:12px; }
+.vs { align-self:center; color:var(--muted); }
