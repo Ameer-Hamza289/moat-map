@@ -1,193 +1,155 @@
 'use client';
-// Live run view: a one-line status, stages with their calls, and a credit meter. No vendor names on screen.
-import { CheckIcon, XIcon } from 'lucide-react';
-import type { CallView, RunView as View, StageView } from './run-view';
+// Live run view as a log: lines appear one at a time as the agent works (a stage heading when a stage starts,
+// then each call with who ran it, what it did and its result). No vendor names on screen.
+import { useEffect, useRef, useState } from 'react';
+import type { CallView, LogLine, RunView as View } from './run-view';
 import { duration } from './Brief';
 
 const mono = 'font-[family-name:var(--font-mono)]';
-const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const rule = 'border-[#0B3A5E]/10';
 const muted = 'text-[#0A1F33]/55';
 const focus = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
 
 // Keyframes live here so the component stays self-contained; reduced motion turns them all off.
 const CSS = `
-@keyframes rv-spin { to { transform: rotate(360deg) } }
-@keyframes rv-sh { from { background-position: 100% 0 } to { background-position: -100% 0 } }
-.rv-spin { animation: rv-spin .9s linear infinite; }
-.rv-sh { background: linear-gradient(90deg, rgba(10,31,51,.55) 30%, #0A1F33 50%, rgba(10,31,51,.55) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rv-sh 1.8s linear infinite; }
-.rv-sum { list-style: none; } .rv-sum::-webkit-details-marker { display: none; }
-@media (prefers-reduced-motion: reduce) { .rv-spin, .rv-sh { animation: none; } .rv-sh { color: rgba(10,31,51,.55); background: none; } }
+@keyframes rl-in { from { opacity: 0; transform: translateY(3px) } to { opacity: 1; transform: none } }
+@keyframes rl-blink { 50% { opacity: 0 } }
+@keyframes rl-pulse { 50% { opacity: .35 } }
+@keyframes rl-sh { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+.rl-in { animation: rl-in .22s ease-out both; }
+.rl-cur { animation: rl-blink 1s steps(1) infinite; }
+.rl-pulse { animation: rl-pulse 1.4s ease-in-out infinite; }
+.rl-sh { background: linear-gradient(90deg, rgba(10,31,51,.55) 30%, #0A1F33 50%, rgba(10,31,51,.55) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rl-sh 1.8s linear infinite; }
+.rl-sum { list-style: none; } .rl-sum::-webkit-details-marker { display: none; }
+@media (prefers-reduced-motion: reduce) { .rl-in, .rl-cur, .rl-pulse, .rl-sh { animation: none; } .rl-sh { color: rgba(10,31,51,.55); background: none; } }
 `;
 
 // "1 web call", "3 web calls"; a zero count is left out ("") unless keepZero.
 export const count = (n: number, word: string, keepZero = false) => (n || keepZero ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
 
 const clock = (ms: number) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const secs = (ms: number) => (ms < 10000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.round(ms / 1000)}s`);
 
-function Shim({ children }: { children: string }) {
-  return <span className="rv-sh">{children}</span>;
+/** Lines already on screen at mount show at once; new ones are let in one at a time, even when a burst arrives. */
+function useReveal(total: number, live: boolean) {
+  const [n, setN] = useState(total);
+  useEffect(() => {
+    if (!live) { setN(total); return; }
+    if (n >= total) return;
+    const id = setTimeout(() => setN((x) => x + 1), 180);
+    return () => clearTimeout(id);
+  }, [n, total, live]);
+  return Math.min(n, total);
 }
 
-function Chip({ actor }: { actor: string }) {
-  if (actor === 'code') return null;
-  const tags = actor === 'both' ? ['olostep', 'llm'] : [actor];
-  return tags.map((t) => (
-    <span key={t} className={`${mono} rounded-md px-1.5 py-px text-[10.5px] ${t === 'olostep' ? 'bg-[#1D9BF0]/10 text-[#0B3A5E]' : 'bg-[#F2A33A]/15 text-[#8a5410]'}`}>{t === 'olostep' ? 'Web' : 'Analysis'}</span>
-  ));
+const TAG = {
+  olostep: { text: 'web', cls: 'text-[#0B6DB7]' },
+  llm: { text: 'ai', cls: 'text-[#9A5B0B]' },
+  both: { text: 'web+ai', cls: 'text-[#0B6DB7]' },
+  code: { text: 'check', cls: muted },
+} as const;
+
+function Time({ at }: { at?: number }) {
+  return <span className={`${muted} tabular-nums`}>{at != null ? clock(at) : ''}</span>;
 }
 
-function StatusIcon({ status }: { status: StageView['status'] }) {
-  const base = 'grid size-[18px] place-items-center rounded-full text-[11px]';
-  if (status === 'done') return <span role="img" aria-label="done" className={`${base} bg-[#1D9BF0] text-white`}><CheckIcon className="size-3" strokeWidth={3} /></span>;
-  if (status === 'working') return <span role="img" aria-label="working" className={`${base} rv-spin border-2 border-[#1D9BF0] border-t-transparent`} />;
-  if (status === 'failed') return <span role="img" aria-label="failed" className={`${base} bg-[#F2A33A] text-white`}><XIcon className="size-3" strokeWidth={3} /></span>;
-  if (status === 'stopped') return <span role="img" aria-label="stopped" className="mx-[3px] size-3 rounded-[2px] bg-[#0A1F33]/40" />;
-  return <span role="img" aria-label="waiting" className={`${base} border-[1.5px] border-dashed border-[#0B3A5E]/30`} />;
+function Cursor() {
+  return <span aria-hidden="true" className="rl-cur ml-0.5 inline-block h-[1.05em] w-[.5em] translate-y-[2px] bg-[#0A1F33]/70" />;
 }
 
-function endpoint(c: CallView) {
-  if (c.endpoint === 'LLM') return { text: c.verb, cls: 'text-[#8a5410]' };
-  if (c.endpoint.startsWith('/v1/')) return { text: c.verb, cls: 'text-[#0B3A5E]' };
-  return { text: c.verb, cls: muted };
-}
-
-function Result({ c }: { c: CallView }) {
-  if (c.status === 'working') return <Shim>working…</Shim>;
+function Output({ c, elapsedMs }: { c: CallView; elapsedMs: number }) {
+  const meta = [c.credits ? `${c.credits} cr` : '', c.ms != null && c.ms >= 100 ? secs(c.ms) : ''].filter(Boolean).join(' · ');
+  if (c.status === 'working') {
+    const live = c.at != null ? ` ${secs(Math.max(0, elapsedMs - c.at))}` : '';
+    return <><span className="rl-sh">running{live}</span><Cursor /></>;
+  }
   if (c.status === 'stopped') return <span className={muted}>stopped</span>;
-  if (c.status === 'failed') return <span className="text-[#b4441c]"><XIcon aria-label="failed" className="mr-1 inline size-3 align-[-1px]" />{c.summary}</span>;
-  return <span><CheckIcon aria-label="done" className="mr-1 inline size-3 align-[-1px] text-[#1D9BF0]" />{c.summary}</span>;
+  if (c.status === 'failed') return <span className="text-[#B4431F]">failed{c.summary ? `: ${c.summary}` : ''}</span>;
+  return <><span className="text-[#0A1F33]/85">{c.summary ?? 'ok'}</span>{meta && <span className={muted}> · {meta}</span>}</>;
 }
 
-function Call({ c }: { c: CallView }) {
-  const ep = endpoint(c);
-  const pre = `${mono} overflow-auto rounded-[10px] border ${rule} bg-white p-2.5 text-[11.5px] leading-normal whitespace-pre-wrap break-words`;
-  const small = `${mono} mb-1 block text-[10.5px] tracking-[.08em] uppercase ${muted}`;
+const ROW = 'grid grid-cols-[2.6rem_3.4rem_minmax(0,1fr)] gap-x-2';
+
+function Call({ c, elapsedMs }: { c: CallView; elapsedMs: number }) {
+  const tag = TAG[c.actor];
+  const pre = `overflow-auto rounded-lg border ${rule} bg-white p-2.5 text-[11.5px] leading-normal whitespace-pre-wrap break-words`;
+  const small = `mb-1 block text-[10.5px] tracking-[.08em] uppercase ${muted}`;
   return (
-    <details className="py-1.5 pl-3.5">
-      <summary className={`rv-sum grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2.5 text-[13px] sm:grid-cols-[auto_minmax(0,1fr)_auto] ${focus}`}>
-        <span className={`${mono} text-xs ${ep.cls}`}>{ep.text}</span>
-        <span className={`${mono} min-w-0 truncate text-xs ${muted}`} title={c.target}>{c.target}</span>
-        <span className="col-span-2 min-w-0 truncate text-[12.5px] sm:col-span-1 sm:max-w-[260px]">
-          <Result c={c} />
+    <details>
+      <summary className={`rl-sum cursor-pointer ${ROW} rounded-md px-1 hover:bg-[#0A1F33]/[0.03] ${focus}`} title={c.label}>
+        <Time at={c.at} />
+        <span className={tag.cls}>{tag.text}</span>
+        <span className="min-w-0">
+          <span className="block truncate"><span className="font-semibold text-[#0A1F33]">{c.verb.toLowerCase()}</span> <span className={muted}>{c.target || c.label}</span></span>
+          <span className="block break-words"><span className={muted}>→ </span><Output c={c} elapsedMs={elapsedMs} /></span>
         </span>
       </summary>
-      <div className="mt-2 mb-1 grid gap-2.5 sm:grid-cols-2">
+      <div className="mt-1.5 mb-2 grid gap-2.5 pl-[6.6rem] sm:grid-cols-2">
         <div><small className={small}>Input</small><pre className={pre}>{JSON.stringify(c.input, null, 2)}</pre></div>
-        <div><small className={small}>Result</small><pre className={pre}>{c.summary ?? (c.status === 'working' ? 'working…' : 'no result')}{c.credits != null ? `\n${c.credits} credit${c.credits === 1 ? '' : 's'}` : ''}</pre></div>
+        <div><small className={small}>Result</small><pre className={pre}>{c.summary ?? (c.status === 'working' ? 'running…' : 'no result')}{c.credits != null ? `\n${c.credits} credit${c.credits === 1 ? '' : 's'}` : ''}</pre></div>
       </div>
     </details>
   );
 }
 
-function Calls({ calls }: { calls: CallView[] }) {
-  return <div className={`mb-3.5 ml-[34px] border-l ${rule}`}>{calls.map((c) => <Call key={c.id} c={c} />)}</div>;
-}
-
-function stageSummary(s: StageView) {
-  if (!s.calls.length) return '';
-  if (s.status === 'working') return `${s.calls.filter((c) => c.status === 'done' || c.status === 'failed').length} of ${s.calls.length} done`;
-  if (s.calls.length === 1) return s.calls[0].summary ?? '';
-  const cr = s.calls.reduce((n, c) => n + (c.credits ?? 0), 0);
-  return `${s.calls.length} calls · ${cr} cr`;
-}
-
-function Stage({ s }: { s: StageView }) {
-  const sum = stageSummary(s);
-  const wait = s.status === 'waiting';
-  return (
-    <li className={`border-b ${rule}`}>
-      <details open={s.status === 'working' || s.status === 'stopped' || s.status === 'failed' || undefined}>
-        <summary className={`rv-sum grid cursor-pointer grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-3 py-3.5 ${focus}`}>
-          <StatusIcon status={s.status} />
-          <span className="min-w-0">
-            <span className={wait ? `font-medium ${muted}` : 'font-semibold'}>{s.label}</span>
-            <span className="ml-2 inline-flex gap-1 align-[2px]">{s.actors.map((a) => <Chip key={a} actor={a} />)}</span>
-          </span>
-          <span className={`${mono} max-w-[220px] truncate text-xs ${muted}`}>{s.status === 'working' ? <Shim>{sum}</Shim> : sum}</span>
-        </summary>
-        {s.calls.length > 0 && <Calls calls={s.calls} />}
-        {s.fallbacks.map((f, i) => <p key={i} className="mt-1 mb-2.5 ml-[34px] border-l-2 border-[#F2A33A] pl-3 text-[13px]">{f}</p>)}
-      </details>
-    </li>
+function Line({ l, elapsedMs }: { l: LogLine; elapsedMs: number }) {
+  if (l.type === 'stage') return <p className={`mt-2.5 mb-1 px-1 font-semibold text-[#0A1F33] first:mt-0`}><span className={muted}>── </span>{l.label}</p>;
+  if (l.type === 'call') return <Call c={l.call} elapsedMs={elapsedMs} />;
+  if (l.type === 'think') return (
+    <p className={`${ROW} px-1`} title={l.text}><Time at={l.at} /><span className={TAG.llm.cls}>ai</span><span className={`min-w-0 truncate italic ${muted}`}>thinking: {l.text}</span></p>
   );
+  return <p className={`${ROW} px-1`}><Time at={l.at} /><span className={l.warn ? 'text-[#B4431F]' : muted}>{l.warn ? 'warn' : 'note'}</span><span className={`min-w-0 break-words ${l.warn ? 'text-[#0A1F33]/85' : muted}`}>{l.text}</span></p>;
 }
 
-export default function RunView({ view, running, elapsedMs, credits, finalCost, sources, done, collapsed, onToggle, compact }: {
+export default function RunView({ view, running, elapsedMs, credits, finalCost, done, collapsed, onToggle }: {
   view: View; running: boolean; elapsedMs: number; credits: number;
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
-  sources: number; done: boolean; collapsed: boolean; onToggle: () => void;
-  compact?: boolean; // in a chat thread: no side meter, elapsed and credits ride on the status line
+  sources?: number; done: boolean; collapsed: boolean; onToggle: () => void; compact?: boolean;
 }) {
   const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
-  const olostep = finalCost?.olostepCalls ?? view.olostepCalls;
-  const llm = finalCost?.llmCalls ?? view.llmCalls;
   const ms = finalCost?.ms ?? elapsedMs;
-  const folded = (done && collapsed) || !!compact; // finished and folded: compact meter, no tall side column
+  const shown = useReveal(view.lines.length, running);
+  const lines = view.lines.slice(0, shown);
+  const waiting = running && (shown < view.lines.length || !view.calls.some((c) => c.status === 'working'));
   const [who, what] = view.caption ? [view.caption.split(' · ')[0], view.caption.slice(view.caption.indexOf(' · ') + 3)] : ['', ''];
-  const cap = view.creditCap;
-  const C = 150.8; // 2πr, r = 24
 
-  const kv: [string, string][] = [
-    ['Elapsed', clock(ms)], ['Web calls', String(olostep)], ['Analysis steps', String(llm)],
-    ['Sources so far', String(sources)],
-  ];
+  // Follow the newest line while running, unless the reader scrolled up to look at something.
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  useEffect(() => { const b = box.current; if (b && running && atEnd.current) b.scrollTop = b.scrollHeight; }, [shown, running, elapsedMs]);
 
   return (
-    <section className={`grid gap-6 ${folded ? '' : 'lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-12'}`}>
+    <section className="min-w-0 text-[13px]">
       <style>{CSS}</style>
-      <div className="min-w-0">
-        {running && (
-          <p role="status" className={`flex gap-4 border-b ${rule} pb-3 text-[13px] ${muted}`} title={view.caption ?? undefined}>
-            <span className="min-w-0 flex-1 truncate">{view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}</span>
-            {compact && <span className={`${mono} shrink-0 text-xs`}>{clock(ms)} · {count(cr, 'credit', true)}</span>}
-          </p>
-        )}
-        {view.notes.map((n, i) => <p key={i} className={`pt-1 text-[13px] break-words ${muted}`}>{n}</p>)}
+      {running && (
+        <p role="status" className={`flex items-center gap-3 pb-2.5 ${muted}`} title={view.caption ?? undefined}>
+          <span aria-hidden="true" className="rl-pulse size-2 shrink-0 rounded-full bg-[#1D9BF0]" />
+          <span className="min-w-0 flex-1 truncate">{view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <span className="rl-sh">Working…</span>}</span>
+          <span className={`${mono} shrink-0 text-xs tabular-nums`}>{clock(ms)} · {view.creditCap != null ? `${cr} of ${view.creditCap} credits` : count(cr, 'credit', true)}</span>
+        </p>
+      )}
 
-        {done && (
-          <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} py-3.5 text-sm`}>
-            <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : view.calls.length ? ` · ${count(view.calls.length, 'step')}` : ''}</span>
-            <span className={`${mono} flex flex-wrap items-center gap-x-2 text-xs ${muted}`}>
-              <span>{[count(olostep, 'web call'), count(llm, 'analysis step'), count(cr, 'credit'), duration(ms)].filter(Boolean).join(' · ')}</span>
-              <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`${focus} text-[#1D9BF0] hover:underline`}>{collapsed ? 'Show steps' : 'Hide steps'}</button>
-            </span>
-          </div>
-        )}
-
-        {!collapsed && (strategy ? (
-          <ol className="mt-2">{view.stages.map((s) => <Stage key={s.id} s={s} />)}</ol>
-        ) : (
-          view.calls.length > 0 && <div className="mt-3"><Calls calls={view.calls} /></div>
-        ))}
-      </div>
-
-      {!compact && <aside aria-label="This run" className={`-order-1 min-w-0 self-start text-[13px] ${folded ? '' : 'lg:sticky lg:top-5 lg:order-none'}`}>
-        <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 ${folded ? '' : 'lg:block'}`}>
-          <div className={`flex items-center gap-3.5 ${rule} ${folded ? '' : 'lg:border-b lg:pb-4'}`}>
-            {cap != null && (
-              <svg viewBox="0 0 56 56" aria-hidden="true" className={`size-10 -rotate-90 ${folded ? '' : 'lg:size-14'}`}>
-                <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(11,58,94,.1)" strokeWidth="6" />
-                <circle cx="28" cy="28" r="24" fill="none" stroke="#1D9BF0" strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(cr / cap, 1))} />
-              </svg>
-            )}
-            <div>
-              <b className={`${display} block text-lg font-semibold ${folded ? '' : 'lg:text-[22px]'}`}>{cr}</b>
-              <span className="whitespace-nowrap text-[#0A1F33]/55">{cap != null ? `of ${cap} credits` : 'credits'}</span>
-            </div>
-          </div>
-          <dl className={`flex min-w-0 flex-wrap gap-x-5 gap-y-1 ${rule} ${folded ? '' : 'lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-x-4 lg:gap-y-2 lg:border-b lg:py-4'}`}>
-            {kv.map(([k, v]) => (
-              <div key={k} className={`flex min-w-0 gap-1.5 ${folded ? '' : 'lg:contents'}`}>
-                <dt className={`whitespace-nowrap ${muted}`}>{k}</dt>
-                <dd className={`${mono} min-w-0 truncate text-[12.5px] ${folded ? '' : 'lg:text-right'}`} title={v}>{v}</dd>
-              </div>
-            ))}
-          </dl>
+      {done && (
+        <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} pb-3 text-sm`}>
+          <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : view.calls.length ? ` · ${count(view.calls.length, 'step')}` : ''}</span>
+          <span className={`${mono} flex flex-wrap items-center gap-x-2 text-xs ${muted}`}>
+            <span>{[count(finalCost?.olostepCalls ?? view.olostepCalls, 'web call'), count(finalCost?.llmCalls ?? view.llmCalls, 'analysis step'), count(cr, 'credit'), duration(ms)].filter(Boolean).join(' · ')}</span>
+            <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`${focus} text-[#1D9BF0] hover:underline`}>{collapsed ? 'Show log' : 'Hide log'}</button>
+          </span>
         </div>
-        {!folded && <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Every claim comes from a page the agent read, so each one links to its source.</p>}
-      </aside>}
+      )}
+
+      {!collapsed && (lines.length > 0 || running) && (
+        <div
+          ref={box} role="log" aria-label="Run log" aria-live="off"
+          onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}
+          className={`${mono} ${done ? 'mt-3' : ''} max-h-[22rem] overflow-y-auto rounded-xl border ${rule} bg-[#0A1F33]/[0.025] p-2.5 text-[12px] leading-[1.6]`}
+        >
+          {lines.map((l, i) => <div key={l.type === 'call' ? l.call.id : `${l.type}-${i}`} className="rl-in py-[3px]"><Line l={l} elapsedMs={elapsedMs} /></div>)}
+          {waiting && <p className={`${ROW} px-1 py-[3px] ${muted}`}><span /><span /><span><Cursor /></span></p>}
+        </div>
+      )}
     </section>
   );
 }

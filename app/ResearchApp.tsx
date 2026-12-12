@@ -219,15 +219,15 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     switch (e.type) {
       case 'thinking':
       case 'text':
-        patch(id, (t) => ({ ...t, steps: [...t.steps, { kind: e.type, text: e.text }] }));
+        patch(id, (t) => ({ ...t, steps: [...t.steps, { kind: e.type, text: e.text, at: Date.now() - t.startedAt }] }));
         break;
       case 'tool_call':
-        patch(id, (t) => ({ ...t, steps: [...t.steps, { kind: 'tool', id: e.id, name: e.name, input: e.input }] }));
+        patch(id, (t) => ({ ...t, steps: [...t.steps, { kind: 'tool', id: e.id, name: e.name, input: e.input, at: Date.now() - t.startedAt }] }));
         break;
       case 'tool_result':
         patch(id, (t) => ({
           ...t, credits: t.credits + e.credits,
-          steps: t.steps.map((st) => (st.kind === 'tool' && st.id === e.id && !st.summary ? { ...st, summary: e.summary, credits: e.credits, ok: e.ok } : st)),
+          steps: t.steps.map((st) => (st.kind === 'tool' && st.id === e.id && !st.summary ? { ...st, summary: e.summary, credits: e.credits, ok: e.ok, doneAt: Date.now() - t.startedAt } : st)),
         }));
         break;
       case 'final':

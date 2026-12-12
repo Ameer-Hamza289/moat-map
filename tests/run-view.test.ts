@@ -104,12 +104,25 @@ describe('RunView', () => {
     view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
     sources: 9, done: false, collapsed: false, onToggle() {}, ...o,
   });
-  it('renders stages, actors, calls and the meter mid-run', () => {
+  it('logs only the stages that have started, with who ran each call and its result', () => {
     const html = renderToString(createElement(RunView, props()));
-    for (const l of ['Read your site', 'Find your competitors', 'Research each competitor', 'Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).toContain(l);
-    for (const t of ['Web', 'Analysis', '>Read<', 'of 250 credits']) expect(html).toContain(t);
-    expect(html).toContain('role="status"'); // one-line status instead of the relay strip
-    expect(html).not.toContain('Who is working right now');
+    for (const l of ['Read your site', 'Find your competitors', 'Research each competitor']) expect(html).toContain(l);
+    for (const l of ['Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).not.toContain(l); // not started yet
+    for (const t of ['>web<', '>ai<', '>read<', '23 of 250 credits', 'role="log"', 'running']) expect(html).toContain(t);
+    expect(html).toContain('role="status"');
+    expect(html).not.toMatch(/aria-label="done"|lucide-check/); // log words, not check marks
+  });
+  it('log lines keep arrival order and show call timing', () => {
+    const steps: Step[] = [
+      { kind: 'tool', id: 'a', name: 'read_url', input: { url: 'https://cal.com' }, summary: 'Read 3 pages', credits: 3, ok: true, at: 2000, doneAt: 4500 },
+      { kind: 'text', text: 'Resuming run', at: 5000 },
+      { kind: 'tool', id: 'b', name: 'find_competitors', input: { query: 'q' }, at: 61000 },
+    ];
+    const v = deriveRun(steps, { strategy: true, running: true });
+    expect(v.lines.map((l) => l.type)).toEqual(['stage', 'call', 'note', 'stage', 'call']);
+    expect(v.calls[0].ms).toBe(2500);
+    const html = renderToString(createElement(RunView, props({ view: v, elapsedMs: 64000 })));
+    for (const t of ['0:02', 'Read 3 pages', '3 cr · 2.5s', '1:01', 'running<!-- --> 3.0s']) expect(html).toContain(t);
   });
   it('collapses to one summary line when done', () => {
     const html = renderToString(createElement(RunView, props({
@@ -117,14 +130,14 @@ describe('RunView', () => {
     })));
     expect(html).toContain('41 web calls · 9 analysis steps · 118 credits · 2m 41s');
     expect(html).not.toContain('Read your site');
-    expect(html).toContain('Show steps');
+    expect(html).toContain('Show log');
     expect(html).not.toContain('each one links to its source'); // folded: compact meter, no tall side column
   });
   it('research run can fold its steps again after reopening them', () => {
     const view = deriveRun([call('a', 'web_search', { query: 'x' }, true)], { strategy: false, running: false });
     const html = renderToString(createElement(RunView, props({ view, running: false, done: true, collapsed: false })));
-    expect(html).toContain('Hide steps');
-    expect(html).toContain('>Search<');
+    expect(html).toContain('Hide log');
+    expect(html).toContain('>search<');
   });
 });
 

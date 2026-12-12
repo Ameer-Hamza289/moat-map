@@ -22,7 +22,7 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
   useEffect(() => setChats(initial), [initial]);
   // A chat was saved (ResearchApp): reload the list without re-rendering the page under it.
   useEffect(() => {
-    const reload = () => fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).then((l) => l && setChats(l)).catch(() => {});
+    const reload = () => fetch('/api/chats').then((r) => (r.ok ? r.json() : null)).then((l) => Array.isArray(l) && setChats(l)).catch(() => {});
     addEventListener('chats-changed', reload);
     return () => removeEventListener('chats-changed', reload);
   }, []);
