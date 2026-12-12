@@ -1,5 +1,6 @@
 import { ArrowRightIcon, CheckIcon, FileTextIcon, LineChartIcon, RadarIcon, SearchIcon, TargetIcon } from 'lucide-react';
 import { APP_NAME } from '@/lib/config';
+import WorkflowHero from './WorkflowHero';
 
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -65,10 +66,10 @@ export default function LandingDraft() {
 
       {/* Hero */}
       <section className="relative overflow-hidden">
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-0 h-[560px] bg-gradient-to-b from-[#BFE3FA] via-[#DDF0FC] to-[#F3F9FE]" />
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[760px] bg-gradient-to-b from-[#BFE3FA] via-[#DDF0FC] to-[#F3F9FE]" />
         <div aria-hidden className="pointer-events-none absolute -top-24 right-[-10%] size-[520px] rounded-full bg-[#7CC8F5]/40 blur-3xl" />
-        <div className="relative mx-auto grid max-w-6xl gap-12 px-5 pt-10 pb-20 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:pt-16">
-          <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-700">
+        <div className="relative mx-auto max-w-6xl px-5 pt-10 pb-16 lg:pt-16">
+          <div className="max-w-3xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-4 motion-safe:duration-700">
             <p className={`${mono} mb-4 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`}>
               <span className="size-1.5 rounded-full bg-[#1D9BF0]" /> Competitor research, with receipts
             </p>
@@ -86,40 +87,13 @@ export default function LandingDraft() {
             </ul>
           </div>
 
-          {/* Report preview */}
-          <div className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-6 motion-safe:duration-1000">
-            <div aria-hidden className="absolute -inset-3 -z-10 rounded-[28px] bg-white/40 blur-xl" />
-            <div className="overflow-hidden rounded-2xl border border-[#0B3A5E]/10 bg-white shadow-[0_30px_60px_-20px_rgba(11,58,94,0.35)]">
-              <div className="flex items-center justify-between border-b border-[#0B3A5E]/10 bg-[#F3F9FE] px-4 py-2.5">
-                <span className={`${mono} text-xs text-[#0A1F33]/60`}>strategy-brief · example</span>
-                <span className="rounded-full bg-[#F2A33A]/15 px-2 py-0.5 text-[11px] font-medium text-[#8A5A0B]">Illustrative data</span>
-              </div>
-              <div className="space-y-5 p-5 text-sm">
-                <div>
-                  <p className={`${mono} mb-2 text-[11px] tracking-wide text-[#0A1F33]/50 uppercase`}>What customers complain about</p>
-                  <ul className="space-y-2">
-                    <li className="flex gap-2.5"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-[#F2A33A]" /><span><b>Rival A:</b> price jumps sharply at the team tier<Chip n={3} /></span></li>
-                    <li className="flex gap-2.5"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-[#F2A33A]" /><span><b>Rival B:</b> support replies take days<Chip n={5} /><Chip n={6} /></span></li>
-                    <li className="flex gap-2.5"><span className="mt-1.5 size-2 shrink-0 rounded-full bg-[#F2A33A]" /><span><b>Rival C:</b> missing calendar integration<Chip n={8} /></span></li>
-                  </ul>
-                </div>
-                <div>
-                  <p className={`${mono} mb-2 text-[11px] tracking-wide text-[#0A1F33]/50 uppercase`}>Ranked ideas</p>
-                  <ul className="space-y-2.5">
-                    {[
-                      ['Flat-price team plan', 92],
-                      ['Same-day support promise', 74],
-                      ['Calendar integration', 51],
-                    ].map(([t, s]) => (
-                      <li key={t as string}>
-                        <div className="flex justify-between"><span>{t}</span><span className={`${mono} text-xs text-[#0A1F33]/50`}>score {Number(s) / 10}</span></div>
-                        <div className="mt-1 h-1.5 rounded-full bg-[#BFE3FA]/60"><div className="h-full rounded-full bg-[#1D9BF0]" style={{ width: `${s}%` }} /></div>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
+          {/* One run, start to finish */}
+          <div className="mt-12 rounded-3xl border border-[#0B3A5E]/10 bg-white/70 p-4 shadow-[0_30px_60px_-30px_rgba(11,58,94,0.35)] backdrop-blur sm:p-8">
+            <div className="mb-4 flex items-center justify-between">
+              <span className={`${mono} text-xs text-[#0A1F33]/60`}>one run · live pipeline</span>
+              <span className="rounded-full bg-[#F2A33A]/15 px-2 py-0.5 text-[11px] font-medium text-[#8A5A0B]">Illustrative loop</span>
             </div>
+            <WorkflowHero />
           </div>
         </div>
       </section>
