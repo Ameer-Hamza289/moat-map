@@ -1,22 +1,14 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon, Loader2Icon, SearchIcon, SquareIcon, XIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import type { StrategyFinal } from '@/lib/strategy';
 import Brief from './analyze/Brief';
-import { TOOL_INFO, describeInput, type Step } from './analyze/run-view';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import RunView from './analyze/RunView';
+import { deriveRun, type Step } from './analyze/run-view';
 import { Message, MessageContent, MessageResponse, MessageActions, MessageAction } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai-elements/sources';
-import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
-import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtStep } from '@/components/ai-elements/chain-of-thought';
 
 type Report = { company: string; website: string | null; text: string; sources: string[] };
 type Final = Extract<AgentEvent, { type: 'final' }> & { meta?: { company: string; website: string | null }; reports?: Report[] };
@@ -29,6 +21,20 @@ const PLACEHOLDER: Record<Mode, string> = {
   compare: 'First company, e.g. Linear',
 };
 const ENDPOINT: Record<Mode, string> = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' };
+const MODES: [Mode, string][] = [['strategy', 'Analyze my startup'], ['one', 'Research a company'], ['compare', 'Compare two']];
+const ESTIMATE: Record<Mode, string> = {
+  strategy: 'About 2–4 minutes · ~120 Olostep credits',
+  one: 'About 1 minute · up to 100 Olostep credits',
+  compare: 'About 2 minutes · up to 200 Olostep credits',
+};
+
+const mono = 'font-[family-name:var(--font-mono)]';
+const display = 'font-[family-name:var(--font-display)] tracking-tight';
+const rule = 'border-[#0B3A5E]/10';
+const muted = 'text-[#0A1F33]/55';
+const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
+const field = `w-full rounded-lg border ${rule} bg-white px-3 py-2 text-sm outline-none focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/12`;
+const inkBtn = `rounded-xl bg-[#0A1F33] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A1F33]/90 disabled:opacity-40 ${focus}`;
 
 export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
   const [company, setCompany] = useState('');
@@ -40,6 +46,10 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [credits, setCredits] = useState(0);
+  const [runMode, setRunMode] = useState<Mode>(mode);
+  const [startedAt, setStartedAt] = useState(0);
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const [collapsed, setCollapsed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const autoRan = useRef(false);
 
@@ -56,11 +66,19 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tick the elapsed time once a second while a run is going.
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setElapsedMs(Date.now() - startedAt), 1000);
+    return () => clearInterval(t);
+  }, [running, startedAt]);
+
   async function run(c: string, b?: string) {
     const compare = mode === 'compare';
     if (!c.trim() || running || (compare && !b?.trim())) return;
     setCompany(c);
     setSteps([]); setFinal(null); setError(null); setCredits(0); setEmail(null); setEmailError(null); setTab(0); setRunning(true);
+    setRunMode(mode); setStartedAt(Date.now()); setElapsedMs(0); setCollapsed(false);
     const ac = new AbortController();
     abortRef.current = ac;
     try {
@@ -104,6 +122,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
         break;
       case 'final':
         setFinal(e as Final);
+        setCollapsed(true);
         break;
       case 'error':
         setError(e.message);
@@ -137,8 +156,9 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
 
   const isStrategy = !!final && 'strategy' in final;
   const thinking = steps.filter((s) => s.kind === 'thinking').map((s) => (s as { text: string }).text).join('\n\n');
-  const timeline = steps.filter((s) => s.kind !== 'thinking');
-  const lastIdx = timeline.length - 1;
+  const view = deriveRun(steps, { strategy: runMode === 'strategy', running });
+  const finalCost = final && 'strategy' in final ? (final as StrategyFinal).strategy.cost : undefined;
+  const seen = final ? final.sources.length : new Set(view.calls.filter((c) => c.status === 'done' && (c.input as any)?.url).map((c) => (c.input as any).url)).size;
   const submitLabel = mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research';
 
   function download() {
@@ -160,65 +180,62 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
 
   const sources = current && final?.reports ? final.reports[tab - 1]?.sources : final?.sources;
 
+  const tryList: { label: string; go: () => void }[] =
+    mode === 'compare'
+      ? compareExamples.map(([x, y]) => ({ label: `${x} vs ${y}`, go: () => { setCompany(x); setCompanyB(y); run(x, y); } }))
+      : (mode === 'strategy' ? strategyExamples : examples).map((ex) => ({ label: ex, go: () => run(ex) }));
+  const canSubmit = !!company.trim() && (mode !== 'compare' || !!companyB.trim());
+  const input = `w-full bg-transparent px-5 pt-[18px] pb-1.5 text-[18px] outline-none placeholder:text-[#0A1F33]/35`;
+
   return (
     <section className="space-y-6">
-      <Tabs value={mode} onValueChange={(v) => !running && setMode(v as Mode)}>
-        <TabsList>
-          <TabsTrigger value="strategy" disabled={running}>Analyze my startup</TabsTrigger>
-          <TabsTrigger value="one" disabled={running}>Research a company</TabsTrigger>
-          <TabsTrigger value="compare" disabled={running}>Compare two</TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      <form onSubmit={(ev) => { ev.preventDefault(); run(company, companyB); }} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <Input value={company} onChange={(ev) => setCompany(ev.target.value)} placeholder={PLACEHOLDER[mode]} autoFocus className="h-10" />
-        {mode === 'compare' && <span className="text-sm text-muted-foreground">vs</span>}
-        {mode === 'compare' && <Input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" className="h-10" />}
-        {running ? (
-          <Button type="button" variant="outline" className="h-10" onClick={() => abortRef.current?.abort()}><SquareIcon className="size-4" />Stop</Button>
-        ) : (
-          <Button type="submit" className="h-10" disabled={!company.trim() || (mode === 'compare' && !companyB.trim())}><SearchIcon className="size-4" />{submitLabel}</Button>
-        )}
-      </form>
-
-      <Suggestions>
-        {mode === 'strategy' && strategyExamples.map((ex) => <Suggestion key={ex} suggestion={ex} disabled={running} onClick={run} />)}
-        {mode === 'one' && examples.map((ex) => <Suggestion key={ex} suggestion={ex} disabled={running} onClick={run} />)}
-        {mode === 'compare' && compareExamples.map(([x, y]) => (
-          <Suggestion key={x + y} suggestion={`${x} vs ${y}`} disabled={running} onClick={() => { setCompany(x); setCompanyB(y); run(x, y); }} />
-        ))}
-      </Suggestions>
-
-      {mode === 'strategy' && !final && !running && steps.length === 0 && (
-        <p className="text-sm text-muted-foreground">
-          The agent reads your site, finds your competitors on its own, researches their pricing, launches and what customers complain about, then writes a cited gap report, ranked ideas and implementation plans. Takes 2-4 minutes and about 120 Olostep credits.
-        </p>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>Reasoning: {writer}</span>
-        <Badge variant="secondary">Olostep credits this run: {credits}</Badge>
+      <div>
+        <form
+          onSubmit={(ev) => { ev.preventDefault(); run(company, companyB); }}
+          className={`rounded-2xl border ${rule} bg-white shadow-[0_1px_0_rgba(11,58,94,.1),0_12px_32px_-18px_rgba(11,58,94,.35)] transition-shadow focus-within:border-[#1D9BF0] focus-within:shadow-[0_0_0_4px_rgba(29,155,240,.12)]`}
+        >
+          <input value={company} onChange={(ev) => setCompany(ev.target.value)} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} autoFocus className={input} />
+          {mode === 'compare' && (
+            <>
+              <div className="flex items-center gap-3 px-5 pt-1">
+                <span className={`h-px flex-1 bg-[#0B3A5E]/10`} /><span className={`${mono} text-xs ${muted}`}>vs</span><span className="h-px flex-1 bg-[#0B3A5E]/10" />
+              </div>
+              <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" aria-label="Second company" className={input} />
+            </>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pr-2.5 pb-2.5 pl-3">
+            <div role="group" aria-label="What to do" className="flex flex-wrap gap-0.5">
+              {MODES.map(([m, label]) => (
+                <button
+                  key={m} type="button" aria-pressed={mode === m} disabled={running} onClick={() => setMode(m)}
+                  className={`rounded-full px-2.5 py-1.5 text-[13px] disabled:cursor-not-allowed ${focus} ${mode === m ? 'bg-[#1D9BF0]/10 font-semibold text-[#0B3A5E]' : `${muted} hover:text-[#0A1F33] disabled:hover:text-[#0A1F33]/55`}`}
+                >{label}</button>
+              ))}
+            </div>
+            {running ? (
+              <button type="button" onClick={() => abortRef.current?.abort()} className={`rounded-xl border ${rule} bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3F9FE] ${focus}`}>■ Stop</button>
+            ) : (
+              <button type="submit" disabled={!canSubmit} className={inkBtn}>{submitLabel} →</button>
+            )}
+          </div>
+        </form>
+        <div className={`mt-3 flex flex-wrap items-baseline gap-x-3.5 gap-y-1 text-[13px] ${muted}`}>
+          Try
+          {tryList.map((t) => (
+            <button
+              key={t.label} type="button" onClick={t.go} disabled={running}
+              className={`${mono} rounded-sm text-[12.5px] text-[#0B3A5E] underline decoration-[#BFE3FA] underline-offset-[3px] hover:decoration-[#1D9BF0] disabled:opacity-50 ${focus}`}
+            >{t.label}</button>
+          ))}
+        </div>
+        <p className={`mt-2.5 text-xs ${muted}`}>{ESTIMATE[mode]} · reasoning by {writer}</p>
       </div>
 
-      {steps.length > 0 && (
-        <ChainOfThought defaultOpen>
-          <ChainOfThoughtHeader>{running ? 'Working…' : `Done · ${timeline.filter((s) => s.kind === 'tool').length} steps`}</ChainOfThoughtHeader>
-          <ChainOfThoughtContent>
-            {timeline.map((st, i) =>
-              st.kind === 'tool' ? (
-                <ChainOfThoughtStep
-                  key={i}
-                  icon={st.summary ? (st.ok ? CheckIcon : XIcon) : Loader2Icon}
-                  status={st.summary ? 'complete' : 'active'}
-                  label={<span className={st.ok === false ? 'text-destructive' : undefined}>{TOOL_INFO[st.name]?.label ?? st.name} <code className="rounded bg-muted px-1.5 py-0.5 text-xs break-all">{describeInput(st.input)}</code></span>}
-                  description={st.summary ? `${st.summary} · ${st.credits} credits` : undefined}
-                />
-              ) : (
-                <ChainOfThoughtStep key={i} status={i === lastIdx && running ? 'active' : 'complete'} label={st.text} />
-              ),
-            )}
-          </ChainOfThoughtContent>
-        </ChainOfThought>
+      {(running || steps.length > 0) && (
+        <RunView
+          view={view} running={running} elapsedMs={elapsedMs} credits={credits} finalCost={finalCost}
+          writer={writer} sources={seen} input={company} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+        />
       )}
 
       {thinking && (
@@ -228,22 +245,32 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
         </Reasoning>
       )}
 
-      {error && <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
+      {error && (
+        <div role="alert" className="border-l-2 border-[#b4441c] py-3 pl-3.5">
+          <b className="block">{error}</b>
+          <span className={`text-[13px] ${muted}`}>Progress so far is kept above.</span>
+          <br />
+          <button type="button" onClick={() => run(company, companyB)} className={`mt-2 rounded-sm text-[13px] font-semibold text-[#1D9BF0] hover:underline ${focus}`}>Try again</button>
+        </div>
+      )}
 
       {final && isStrategy && <Brief final={final as StrategyFinal} onCopy={copyReport} onDownload={download} copied={reportCopied} />}
 
       {final && !isStrategy && (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]">
           <div className="min-w-0 space-y-4">
             {final.reports && (
-              <Tabs value={String(tab)} onValueChange={(v) => { setTab(Number(v)); setEmail(null); }}>
-                <TabsList>
-                  {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => <TabsTrigger key={t + i} value={String(i)}>{t}</TabsTrigger>)}
-                </TabsList>
-              </Tabs>
+              <div role="tablist" className={`flex gap-5 border-b ${rule}`}>
+                {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => (
+                  <button
+                    key={t + i} type="button" role="tab" aria-selected={tab === i} onClick={() => { setTab(i); setEmail(null); }}
+                    className={`-mb-px border-b-2 pb-2 text-sm ${focus} ${tab === i ? 'border-[#1D9BF0] font-semibold text-[#0A1F33]' : `border-transparent ${muted} hover:text-[#0A1F33]`}`}
+                  >{t}</button>
+                ))}
+              </div>
             )}
             <Message from="assistant">
-              <MessageContent className="rounded-xl border bg-card p-6">
+              <MessageContent>
                 <MessageResponse>{current?.text ?? final.text}</MessageResponse>
               </MessageContent>
               <MessageActions>
@@ -251,7 +278,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
                 <MessageAction label="Download" tooltip="Download .md" onClick={download}><DownloadIcon className="size-4" /></MessageAction>
               </MessageActions>
             </Message>
-            <p className="text-xs text-muted-foreground">{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
+            <p className={`${mono} text-xs ${muted}`}>{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
             {sources && sources.length > 0 && (
               <Sources>
                 <SourcesTrigger count={sources.length} />
@@ -262,30 +289,26 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
             )}
           </div>
 
-          {!isStrategy && (
-            <Card className="h-fit lg:sticky lg:top-4">
-              <CardHeader><CardTitle>Personalized outreach</CardTitle></CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
-                <div className="space-y-1.5"><Label>Your name</Label><Input value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></div>
-                <div className="space-y-1.5"><Label>Your company</Label><Input value={sender.company} onChange={(e) => setSender({ ...sender, company: e.target.value })} placeholder="Acme Analytics" /></div>
-                <div className="space-y-1.5"><Label>What you offer</Label><Textarea rows={2} value={sender.offer} onChange={(e) => setSender({ ...sender, offer: e.target.value })} placeholder="Usage-based billing analytics for dev-tool companies" /></div>
-                <div className="space-y-1.5"><Label>Goal</Label><Input value={sender.goal} onChange={(e) => setSender({ ...sender, goal: e.target.value })} /></div>
-                <Button className="w-full" onClick={writeEmail} disabled={emailBusy || !current}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</Button>
-                {emailError && <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{emailError}</div>}
-                {email && (
-                  <div className="space-y-2 border-t pt-3">
-                    <div><span className="text-xs text-muted-foreground">Subject</span><br /><b>{email.subject}</b></div>
-                    <pre className="whitespace-pre-wrap rounded-lg border bg-muted/50 p-3 font-sans text-sm">{email.body}</pre>
-                    <div className="flex items-center gap-3">
-                      <Button variant="outline" size="sm" onClick={() => { navigator.clipboard.writeText(`Subject: ${email.subject}\n\n${email.body}`); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</Button>
-                      <span className="text-xs text-muted-foreground">by {email.writer}{email.credits ? ` · ${email.credits} credits` : ''}</span>
-                    </div>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          <aside className={`h-fit space-y-3 border-t ${rule} pt-5 lg:sticky lg:top-4`}>
+            <h2 className={`${display} text-xl font-semibold`}>Personalized outreach</h2>
+            <p className={`text-sm ${muted}`}>{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
+            <label className="block space-y-1.5 text-sm"><span>Your name</span><input className={field} value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></label>
+            <label className="block space-y-1.5 text-sm"><span>Your company</span><input className={field} value={sender.company} onChange={(e) => setSender({ ...sender, company: e.target.value })} placeholder="Acme Analytics" /></label>
+            <label className="block space-y-1.5 text-sm"><span>What you offer</span><textarea className={field} rows={2} value={sender.offer} onChange={(e) => setSender({ ...sender, offer: e.target.value })} placeholder="Usage-based billing analytics for dev-tool companies" /></label>
+            <label className="block space-y-1.5 text-sm"><span>Goal</span><input className={field} value={sender.goal} onChange={(e) => setSender({ ...sender, goal: e.target.value })} /></label>
+            <button type="button" className={`${inkBtn} w-full`} onClick={writeEmail} disabled={emailBusy || !current}>{emailBusy ? 'Writing…' : email ? 'Rewrite email' : 'Write outreach email'}</button>
+            {emailError && <p role="alert" className="border-l-2 border-[#b4441c] pl-3 text-sm">{emailError}</p>}
+            {email && (
+              <div className={`space-y-2 border-t ${rule} pt-3`}>
+                <div><span className={`text-xs ${muted}`}>Subject</span><br /><b>{email.subject}</b></div>
+                <pre className={`rounded-lg border ${rule} bg-white p-3 font-sans text-sm whitespace-pre-wrap`}>{email.body}</pre>
+                <div className="flex items-center gap-3">
+                  <button type="button" className={`rounded-lg border ${rule} bg-white px-3 py-1.5 text-sm hover:bg-[#F3F9FE] ${focus}`} onClick={() => { navigator.clipboard.writeText(`Subject: ${email.subject}\n\n${email.body}`); setCopied(true); }}>{copied ? 'Copied' : 'Copy'}</button>
+                  <span className={`text-xs ${muted}`}>by {email.writer}{email.credits ? ` · ${email.credits} credits` : ''}</span>
+                </div>
+              </div>
+            )}
+          </aside>
         </div>
       )}
     </section>

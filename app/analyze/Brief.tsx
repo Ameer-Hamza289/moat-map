@@ -23,7 +23,7 @@ const Hot = createContext<{ sources: string[]; hot: number | null; setHot(n: num
 
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 
-function duration(ms: number) {
+export function duration(ms: number) {
   const s = Math.round(ms / 1000);
   return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
 }

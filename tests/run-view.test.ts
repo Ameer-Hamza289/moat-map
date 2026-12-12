@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { deriveRun, TOOL_INFO, type Step } from '../app/analyze/run-view';
+import RunView from '../app/analyze/RunView';
 
 const call = (id: string, name: string, input: unknown = {}, ok?: boolean): Step =>
   ({ kind: 'tool', id, name, input, ...(ok === undefined ? {} : { ok, summary: 's', credits: 1 }) });
@@ -81,5 +84,25 @@ describe('deriveRun', () => {
     const v = deriveRun([call('a', 'read_url', { url: 'https://www.calendly.com/pricing' })], { strategy: false, running: true });
     expect(v.calls[0].target).toBe('calendly.com/pricing');
     expect(v.caption).toBe('Olostep · Reading page calendly.com/pricing');
+  });
+});
+
+describe('RunView', () => {
+  const props = (o: object = {}) => ({
+    view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
+    writer: 'Groq (gpt-oss-120b)', sources: 9, input: 'cal.com', collapsed: false, onToggle() {}, ...o,
+  });
+  it('renders stages, actors, calls and the meter mid-run', () => {
+    const html = renderToString(createElement(RunView, props()));
+    for (const l of ['Read your site', 'Find your competitors', 'Research each competitor', 'Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).toContain(l);
+    for (const t of ['Olostep', 'LLM', '/v1/scrapes', 'of 250 credits']) expect(html).toContain(t);
+    expect(html).toContain('aria-label="Who is working right now"');
+  });
+  it('collapses to one summary line when done', () => {
+    const html = renderToString(createElement(RunView, props({
+      running: false, collapsed: true, finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
+    })));
+    expect(html).toContain('41 Olostep calls · 9 LLM calls · 118 credits · 2m 41s');
+    expect(html).not.toContain('Read your site');
   });
 });
