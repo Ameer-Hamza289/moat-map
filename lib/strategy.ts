@@ -137,7 +137,8 @@ type CheckpointData = {
 export async function* runStrategy(input: string, opts: StrategyOptions = {}): AsyncGenerator<AgentEvent | StrategyFinal> {
   let track = opts.track ?? true;
   const found = opts.resume ? await loadCheckpoint(opts.resume) : null;
-  const resumed = found && (!found.owner || found.owner === opts.owner) ? found : null;
+  // Only the run's owner can resume it; an ownerless checkpoint (CLI, eval) only from an ownerless caller.
+  const resumed = found && (found.owner ?? null) === (opts.owner ?? null) ? found : null;
   // No checkpoint (the run stopped before its first stage finished): start over if we know the startup.
   if (opts.resume && !resumed && !input) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
   input = resumed?.input ?? input;

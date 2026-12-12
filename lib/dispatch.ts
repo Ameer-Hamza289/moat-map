@@ -13,6 +13,8 @@ export type DispatchOptions = {
   /** Web-agent goal for follow-ups that need fresh research (question + brief context). */
   goal?: string;
   owner?: string;
+  /** Olostep credit cap for whatever runs (the user's quota left today; lib/limits.ts). */
+  maxCredits?: number;
   /** Test hooks. */
   routerLLM?: LLM | null;
   followupLLM?: LLM | null;
@@ -30,16 +32,16 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
       yield { type: 'final', text: chatReply(r.chat), sources: [], credits: 0, steps: 0 };
       return;
     case 'url':
-      yield* strategy(r.target ?? text, { owner: opts.owner });
+      yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits });
       return;
     case 'company':
-      yield* strategy(text, { owner: opts.owner });
+      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits });
       return;
     case 'description':
-      yield* strategy(text, { owner: opts.owner, description: true });
+      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, description: true });
       return;
     case 'followup':
-      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web });
+      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits });
       return;
   }
 }

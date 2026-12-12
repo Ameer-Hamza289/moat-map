@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { AgentEvent } from './agent';
 import { runAgent } from './agent';
 import { runPipeline } from './pipeline';
+import { MAX_CREDITS } from './config';
 import { getLLM, parseJsonObject, providerName, type LLM } from './llm';
 import { fence, UNTRUSTED_POLICY } from './guard';
 import { planIdeas, type Analysis, type Idea, type Plan, type Profile, type CompetitorIntel } from './strategy';
@@ -87,11 +88,13 @@ export type FollowUpOptions = {
   llm?: LLM | null;
   /** Override the web step (tests). */
   web?: (goal: string) => AsyncGenerator<AgentEvent>;
+  /** Credit cap for web research (the user's quota left today). */
+  maxCredits?: number;
 };
 
 export async function* runFollowUp(question: string, brief: Brief, need: FollowNeed, idea: number | undefined, opts: FollowUpOptions = {}): AsyncGenerator<AgentEvent> {
   const llm = opts.llm === undefined ? getLLM('main') : opts.llm;
-  const web = opts.web ?? ((g: string) => (providerName() ? runAgent(g) : runPipeline(g)));
+  const web = opts.web ?? ((g: string) => (providerName() ? runAgent(g, { maxCredits: capOf(opts.maxCredits) }) : runPipeline(g)));
   const goal = opts.goal || question;
 
   if (need === 'plan') {
@@ -135,6 +138,8 @@ export async function* runFollowUp(question: string, brief: Brief, need: FollowN
 
   yield* escalate(web, goal);
 }
+
+const capOf = (n?: number) => (n != null && Number.isFinite(n) ? Math.min(n, MAX_CREDITS) : undefined);
 
 async function* escalate(web: (g: string) => AsyncGenerator<AgentEvent>, goal: string): AsyncGenerator<AgentEvent> {
   yield { type: 'text', text: 'This needs fresh facts from the web, so I am researching it (uses Olostep credits).' };

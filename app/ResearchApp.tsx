@@ -188,7 +188,12 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     abortRef.current = ac;
     try {
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
-      if (!res.ok || !res.body) { patch(t.id, (x) => ({ ...x, error: httpError(res.status, t.kind) })); return; }
+      if (!res.ok || !res.body) {
+        // Usage limits (429/409/503) say what to do, such as when the daily budget resets: show that text.
+        const said = [409, 429, 503].includes(res.status) ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+        patch(t.id, (x) => ({ ...x, error: said || httpError(res.status, t.kind) }));
+        return;
+      }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = '';
