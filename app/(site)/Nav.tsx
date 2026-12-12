@@ -43,7 +43,7 @@ export default function Nav({ name }: { name: string }) {
             </a>
           ))}
         </nav>
-        <a href="/analyze" className="rounded-xl bg-[#0B3A5E] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#0A2F4D]">Open the app</a>
+        <a href="/analyze" className="rounded-xl bg-[#0B3A5E] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#0A2F4D]">Get started</a>
       </div>
     </header>
   );

@@ -219,7 +219,7 @@ export default function Landing() {
 
       <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 px-5 pb-10 text-sm text-[#0A1F33]/55">
         <span>Every claim links to the page it came from.</span>
-        <a href="/analyze" className="hover:text-[#0A1F33]">Open the app →</a>
+        <a href="/analyze" className="hover:text-[#0A1F33]">Find your gaps →</a>
       </footer>
     </>
   );
