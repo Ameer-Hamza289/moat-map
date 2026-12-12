@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · /analyze run view</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  :root { --cloud:#F3F9FE; --sky:#BFE3FA; --horizon:#1D9BF0; --deep:#0B3A5E; --ink:#0A1F33; --flag:#F2A33A; --line:rgba(11,58,94,.1); --mute:rgba(10,31,51,.55); }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--cloud); color:var(--ink); font:15px/1.55 Figtree, system-ui, sans-serif; -webkit-font-smoothing:antialiased; }
+  .mono { font-family:'JetBrains Mono', monospace; }
+  .display { font-family:'Bricolage Grotesque', sans-serif; letter-spacing:-.02em; }
+  .wrap { max-width:1120px; margin:0 auto; padding:24px 20px 80px; }
+  .state { position:fixed; right:16px; bottom:16px; display:flex; gap:4px; background:var(--ink); padding:4px; border-radius:999px; z-index:9; }
+  .state button { all:unset; cursor:pointer; color:#fff9; font:12px 'JetBrains Mono'; padding:6px 12px; border-radius:999px; }
+  .state button[aria-pressed=true] { background:var(--horizon); color:#fff; }
+  .note { position:relative; font:11px 'JetBrains Mono'; color:var(--flag); }
+
+  /* top bar */
+  .top { display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--mute); }
+  .top a { color:inherit; text-decoration:none; } .top a:hover { color:var(--ink); }
+  .brand { display:flex; align-items:center; gap:8px; color:var(--ink); font-weight:600; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--horizon); }
+
+  /* composer: AI Elements PromptInput, restyled */
+  .composer { margin-top:44px; }
+  .composer h1 { font-size:40px; line-height:1.05; font-weight:700; }
+  .composer h1 em { font-style:normal; color:var(--horizon); }
+  .composer p.lead { margin-top:10px; color:var(--mute); max-width:560px; }
+  .prompt { margin-top:24px; background:#fff; border:1px solid var(--line); border-radius:18px; box-shadow:0 1px 0 var(--line), 0 12px 32px -18px rgba(11,58,94,.35); }
+  .prompt:focus-within { border-color:var(--horizon); box-shadow:0 0 0 4px rgba(29,155,240,.12); }
+  .prompt input { all:unset; box-sizing:border-box; display:block; width:100%; padding:18px 20px 6px; font-size:18px; }
+  .prompt .bar { display:flex; align-items:center; justify-content:space-between; padding:8px 10px 10px 12px; }
+  .modes { display:flex; gap:2px; }
+  .modes button { all:unset; cursor:pointer; font-size:13px; color:var(--mute); padding:6px 10px; border-radius:999px; }
+  .modes button[aria-pressed=true] { background:rgba(29,155,240,.1); color:var(--deep); font-weight:600; }
+  .go { all:unset; cursor:pointer; background:var(--ink); color:#fff; font-weight:600; font-size:14px; padding:9px 16px; border-radius:12px; display:flex; gap:8px; align-items:center; }
+  .go.stop { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .try { margin-top:12px; font-size:13px; color:var(--mute); display:flex; gap:14px; flex-wrap:wrap; }
+  .try a { color:var(--deep); text-decoration:underline; text-decoration-color:var(--sky); text-underline-offset:3px; font-family:'JetBrains Mono'; font-size:12.5px; }
+  .meta-line { margin-top:10px; font-size:12px; color:var(--mute); }
+
+  /* run */
+  .run { margin-top:40px; display:grid; grid-template-columns:minmax(0,1fr) 260px; gap:48px; }
+  @media (max-width:860px){ .run { grid-template-columns:1fr; gap:24px; } .side { order:-1; } }
+
+  /* relay: LLM <-> Olostep, inspired by AI Elements Canvas/Edge.Animated, no React Flow */
+  .relay { display:flex; align-items:center; gap:0; padding:18px 0 22px; border-bottom:1px solid var(--line); }
+  .node { text-align:center; min-width:88px; }
+  .node b { display:block; font-size:13px; }
+  .node span { font:11px 'JetBrains Mono'; color:var(--mute); }
+  .node .ic { width:40px; height:40px; margin:0 auto 6px; border-radius:12px; display:grid; place-items:center; background:#fff; border:1px solid var(--line); font:600 13px 'JetBrains Mono'; }
+  .node.on .ic { border-color:var(--horizon); box-shadow:0 0 0 4px rgba(29,155,240,.15); color:var(--horizon); }
+  .edge { flex:1; height:2px; background:var(--line); position:relative; margin:0 6px 26px; }
+  .edge.on { background:linear-gradient(90deg, var(--sky), var(--horizon)); }
+  .edge.on::after { content:''; position:absolute; top:-4px; width:10px; height:10px; border-radius:50%; background:var(--horizon); animation:ride 1.6s linear infinite; }
+  .edge.back.on::after { animation-direction:reverse; }
+  @keyframes ride { from { left:0 } to { left:calc(100% - 10px) } }
+  .relay-caption { font-size:13px; color:var(--mute); padding:10px 0 0; }
+  .relay-caption b { color:var(--ink); font-weight:600; }
+
+  /* stages: AI Elements Plan + Task, no cards */
+  .stages { list-style:none; padding:0; margin-top:8px; }
+  .stage { border-bottom:1px solid var(--line); }
+  .stage > summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:22px 1fr auto; gap:12px; align-items:center; padding:14px 0; }
+  .stage > summary::-webkit-details-marker { display:none; }
+  .st { width:18px; height:18px; border-radius:50%; display:grid; place-items:center; font-size:11px; }
+  .st.done { background:var(--horizon); color:#fff; }
+  .st.now { border:2px solid var(--horizon); border-top-color:transparent; animation:spin .9s linear infinite; }
+  .st.wait { border:1.5px dashed rgba(11,58,94,.3); }
+  .st.warn { background:var(--flag); color:#fff; }
+  @keyframes spin { to { transform:rotate(360deg) } }
+  .stage-title { font-weight:600; }
+  .stage.wait .stage-title { color:var(--mute); font-weight:500; }
+  .who { display:inline-flex; gap:4px; margin-left:8px; vertical-align:2px; }
+  .chip { font:10.5px 'JetBrains Mono'; padding:1px 6px; border-radius:6px; }
+  .chip.o { background:rgba(29,155,240,.1); color:var(--deep); }
+  .chip.l { background:rgba(242,163,58,.16); color:#8a5410; }
+  .stage-sum { font:12px 'JetBrains Mono'; color:var(--mute); }
+  .shimmer { background:linear-gradient(90deg, var(--mute) 30%, var(--ink) 50%, var(--mute) 70%); background-size:200% 100%; -webkit-background-clip:text; color:transparent; animation:sh 1.8s linear infinite; }
+  @keyframes sh { from { background-position:100% 0 } to { background-position:-100% 0 } }
+
+  /* tool calls: AI Elements Tool, flattened to rows */
+  .calls { margin:0 0 14px 34px; border-left:1px solid var(--line); }
+  .call { padding:6px 0 6px 14px; }
+  .call > summary { list-style:none; cursor:pointer; display:grid; grid-template-columns:auto 1fr auto; gap:10px; align-items:baseline; font-size:13px; }
+  .call > summary::-webkit-details-marker { display:none; }
+  .ep { font:12px 'JetBrains Mono'; color:var(--deep); }
+  .ep.llm { color:#8a5410; }
+  .arg { font:12px 'JetBrains Mono'; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .res { font-size:12.5px; white-space:nowrap; }
+  .res.ok::before { content:'✓ '; color:var(--horizon); }
+  .res.bad { color:#b4441c; } .res.bad::before { content:'✕ '; }
+  .io { margin:8px 0 4px; display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .io pre { font:11.5px/1.5 'JetBrains Mono'; background:#fff; border:1px solid var(--line); border-radius:10px; padding:10px; overflow:auto; }
+  .io small { display:block; font:10.5px 'JetBrains Mono'; color:var(--mute); margin-bottom:4px; text-transform:uppercase; letter-spacing:.08em; }
+  .fallback { margin:4px 0 10px 34px; font-size:13px; padding-left:12px; border-left:2px solid var(--flag); }
+
+  /* side panel: AI Elements Context, as a credit meter */
+  .side { position:sticky; top:20px; align-self:start; font-size:13px; }
+  .ring { display:flex; align-items:center; gap:14px; padding-bottom:16px; border-bottom:1px solid var(--line); }
+  .ring svg { transform:rotate(-90deg); }
+  .ring b { font:600 22px 'Bricolage Grotesque'; display:block; }
+  .kv { display:grid; grid-template-columns:1fr auto; row-gap:8px; padding:16px 0; border-bottom:1px solid var(--line); }
+  .kv dt { color:var(--mute); } .kv dd { font-family:'JetBrains Mono'; font-size:12.5px; text-align:right; }
+  .side .why { padding-top:14px; color:var(--mute); line-height:1.5; }
+
+  /* done */
+  .done-bar { display:flex; justify-content:space-between; align-items:center; padding:14px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .done-bar .mono { font-size:12px; color:var(--mute); }
+  .brief-stub { margin-top:28px; padding:28px 0; border-top:2px solid var(--ink); }
+  .brief-stub h2 { font-size:34px; }
+  .brief-stub p { color:var(--mute); margin-top:6px; }
+
+  .err { margin-top:20px; padding:12px 0 12px 14px; border-left:2px solid #b4441c; }
+  .err b { display:block; } .err span { color:var(--mute); font-size:13px; }
+  .err button { all:unset; cursor:pointer; margin-top:8px; font-weight:600; color:var(--horizon); font-size:13px; }
+
+  [hidden] { display:none !important; }
+  @media (prefers-reduced-motion: reduce) { * { animation:none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a href="#">← Home</a>
+    <span class="brand"><span class="dot"></span>Startup Strategy Agent</span>
+    <span>a.mannan0607@gmail.com · <a href="#">Sign out</a></span>
+  </div>
+
+  <!-- 1. Composer -->
+  <section class="composer">
+    <h1 class="display">Who's eating your <em>lunch</em>?</h1>
+    <p class="lead">Give it your startup's site. An LLM plans the research, Olostep reads the live web, and the LLM turns it into a cited brief.</p>
+    <div class="prompt">
+      <input id="q" value="cal.com" aria-label="Your startup's website" />
+      <div class="bar">
+        <div class="modes" role="group" aria-label="What to do">
+          <button aria-pressed="true">Analyze my startup</button>
+          <button aria-pressed="false">Research a company</button>
+          <button aria-pressed="false">Compare two</button>
+        </div>
+        <button class="go" id="go">Analyze →</button>
+      </div>
+    </div>
+    <div class="try">Try <a href="#">cal.com</a><a href="#">posthog.com</a><a href="#">plausible.io</a></div>
+    <p class="meta-line" id="estimate">About 2–4 minutes · ~120 Olostep credits · reasoning by Groq (gpt-oss-120b)</p>
+  </section>
+
+  <!-- 2. Run -->
+  <section class="run" id="run">
+    <div>
+      <!-- relay -->
+      <div class="relay" aria-label="Who is working right now">
+        <div class="node"><div class="ic">you</div><b>Your input</b><span>cal.com</span></div>
+        <div class="edge" id="e1"></div>
+        <div class="node" id="nLLM"><div class="ic">LLM</div><b>Groq</b><span>plans · writes</span></div>
+        <div class="edge" id="e2"></div>
+        <div class="node on" id="nOlo"><div class="ic">◎</div><b>Olostep</b><span>reads the web</span></div>
+        <div class="edge back" id="e3"></div>
+        <div class="node" id="nBrief"><div class="ic">¶</div><b>Brief</b><span>cited</span></div>
+      </div>
+      <p class="relay-caption" id="caption"><b>Olostep</b> is reading 3 competitor sites in parallel. Next, the LLM pulls pricing and launches out of them.</p>
+
+      <div class="done-bar" id="doneBar" hidden>
+        <span><b>Done</b> · 6 stages, every claim checked</span>
+        <span class="mono">41 Olostep calls · 9 LLM calls · 118 credits · 2m 41s · <a href="#" style="color:var(--horizon)">show steps</a></span>
+      </div>
+
+      <!-- stages -->
+      <ol class="stages" id="stages">
+        <li><details class="stage"><summary><span class="st done">✓</span><span><span class="stage-title">Read your site</span><span class="who"><span class="chip o">Olostep</span><span class="chip l">LLM</span></span></span><span class="stage-sum">5 calls · 5 cr</span></summary>
+          <div class="calls">
+            <details class="call"><summary><span class="ep">POST /v1/maps</span><span class="arg">cal.com</span><span class="res ok">Mapped 214 URLs</span></summary>
+              <div class="io"><div><small>Input</small><pre>{ "url": "https://cal.com",
+  "search": "pricing plans features" }</pre></div><div><small>Result</small><pre>214 urls · reading home,
+pricing, product, about
+1 credit</pre></div></div></details>
+            <details class="call"><summary><span class="ep">POST /v1/scrapes</span><span class="arg">cal.com/pricing</span><span class="res ok">Read your pricing page</span></summary></details>
+            <details class="call"><summary><span class="ep llm">LLM · profile</span><span class="arg">4 pages → product profile</span><span class="res ok">Cal.com: open-source scheduling…</span></summary></details>
+          </div></details></li>
+        <li><details class="stage"><summary><span class="st done">✓</span><span><span class="stage-title">Find your competitors</span><span class="who"><span class="chip o">Olostep Answers</span></span></span><span class="stage-sum">Calendly, SavvyCal, Zcal</span></summary></details></li>
+        <li><details class="stage" open><summary><span class="st now"></span><span><span class="stage-title">Research each competitor</span><span class="who"><span class="chip o">Olostep</span><span class="chip l">LLM ×3</span></span></span><span class="stage-sum shimmer">2 of 3 done</span></summary>
+          <div class="calls">
+            <details class="call"><summary><span class="ep">POST /v1/scrapes</span><span class="arg">calendly.com/pricing</span><span class="res ok">6 pages, 4 news · $10/seat</span></summary></details>
+            <details class="call"><summary><span class="ep">POST /v1/scrapes</span><span class="arg">savvycal.com/pricing</span><span class="res ok">5 pages, 2 news · $12/user</span></summary></details>
+            <details class="call"><summary><span class="ep">POST /v1/scrapes</span><span class="arg">zcal.co/pricing</span><span class="res shimmer">working…</span></summary></details>
+          </div>
+          <p class="fallback">Groq hit its rate limit, so <b>Zcal</b>'s extraction moved to Olostep <span class="mono">llm_extract</span>. The run keeps going.</p>
+        </details></li>
+        <li><details class="stage wait"><summary><span class="st wait"></span><span><span class="stage-title">Collect customer complaints</span><span class="who"><span class="chip o">Olostep</span><span class="chip l">LLM</span></span></span><span class="stage-sum">Reddit, G2, Capterra</span></summary></details></li>
+        <li><details class="stage wait"><summary><span class="st wait"></span><span><span class="stage-title">Find gaps and rank ideas</span><span class="who"><span class="chip l">LLM</span></span></span><span class="stage-sum">+ citation check</span></summary></details></li>
+        <li><details class="stage wait"><summary><span class="st wait"></span><span><span class="stage-title">Draft implementation plans</span><span class="who"><span class="chip l">LLM</span></span></span><span class="stage-sum">top 3 ideas</span></summary></details></li>
+      </ol>
+
+      <div class="err" id="err" hidden>
+        <b>Couldn't read cal.com.</b>
+        <span>The site blocked Olostep's scraper. Your progress is saved. Try again, or paste a different page such as cal.com/pricing.</span><br />
+        <button>Try again</button>
+      </div>
+
+      <div class="brief-stub" id="brief" hidden>
+        <p class="mono" style="color:var(--horizon);font-size:12px">● Strategy brief</p>
+        <h2 class="display">Cal.com</h2>
+        <p>(the brief you already have goes here, unchanged)</p>
+      </div>
+    </div>
+
+    <!-- side: Context-style meter -->
+    <aside class="side" aria-label="This run">
+      <div class="ring">
+        <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="24" fill="none" stroke="rgba(11,58,94,.1)" stroke-width="6"/><circle id="arc" cx="28" cy="28" r="24" fill="none" stroke="#1D9BF0" stroke-width="6" stroke-linecap="round" stroke-dasharray="150.8" stroke-dashoffset="129"/></svg>
+        <div><b id="cr">23</b><span style="color:var(--mute)">of 200 credits</span></div>
+      </div>
+      <dl class="kv">
+        <dt>Elapsed</dt><dd id="el">0:48</dd>
+        <dt>Olostep calls</dt><dd id="oc">11</dd>
+        <dt>LLM calls</dt><dd id="lc">3</dd>
+        <dt>Sources so far</dt><dd id="sc">9</dd>
+        <dt>Reasoning</dt><dd>Groq · gpt-oss-120b</dd>
+      </dl>
+      <p class="why">Olostep does all web reading. The LLM never browses: it only plans and writes from what Olostep returned, so every claim links to a page.</p>
+    </aside>
+  </section>
+</div>
+
+<div class="state" role="group" aria-label="Mockup state">
+  <button aria-pressed="true" data-s="run">Running</button>
+  <button aria-pressed="false" data-s="done">Done</button>
+  <button aria-pressed="false" data-s="err">Error</button>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  document.querySelectorAll('.state button').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('.state button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    const s = b.dataset.s;
+    $('doneBar').hidden = s !== 'done';
+    $('stages').hidden = s === 'done';
+    $('brief').hidden = s !== 'done';
+    $('err').hidden = s !== 'err';
+    $('caption').hidden = s === 'done';
+    $('go').textContent = s === 'run' ? '■ Stop' : 'Analyze →';
+    $('go').classList.toggle('stop', s === 'run');
+    document.querySelectorAll('.edge').forEach((e) => e.classList.toggle('on', s === 'run' && e.id !== 'e1'));
+    $('nOlo').classList.toggle('on', s === 'run');
+    $('nBrief').classList.toggle('on', s === 'done');
+    if (s === 'done') { $('cr').textContent = 118; $('arc').setAttribute('stroke-dashoffset', 150.8 * (1 - 118 / 200)); $('el').textContent = '2:41'; $('oc').textContent = 41; $('lc').textContent = 9; $('sc').textContent = 12; }
+    else { $('cr').textContent = 23; $('arc').setAttribute('stroke-dashoffset', 129); $('el').textContent = '0:48'; $('oc').textContent = 11; $('lc').textContent = 3; $('sc').textContent = 9; }
+  });
+  // Running: the relay flips between Olostep and the LLM like a real run.
+  let flip = false;
+  setInterval(() => {
+    if (document.querySelector('.state [data-s=run]').getAttribute('aria-pressed') !== 'true') return;
+    flip = !flip;
+    $('nLLM').classList.toggle('on', flip); $('nOlo').classList.toggle('on', !flip);
+    $('caption').innerHTML = flip
+      ? '<b>Groq</b> is pulling pricing and launches out of what Olostep just read.'
+      : '<b>Olostep</b> is reading 3 competitor sites in parallel. Next, the LLM pulls pricing and launches out of them.';
+  }, 3200);
+  document.querySelectorAll('.state button')[0].click();
+</script>
+</body>
+</html>
