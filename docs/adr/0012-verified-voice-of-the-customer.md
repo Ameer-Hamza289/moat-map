@@ -35,3 +35,19 @@ All in `lib/voice.ts`. The checks are deterministic and cost no Olostep credits.
   - Coverage per company depends on one shared competitor search.
   - Recency is not weighted.
   - A review site can host a same-name company's page.
+
+## Addendum: Reddit search per company (same day)
+
+The broad searches ranked review sites first, so Reddit gave about 1 page in 10. Now each company also gets its own Reddit search (`VOICE_REDDIT_PER_COMPANY=2`, about 17 credits each). Extraction is split into batches of 8 pages that alternate between the two worker models, so each page keeps its share of the context.
+
+**On plausible.io, against the run before this change:**
+
+| | Before | After |
+| --- | --- | --- |
+| Verified complaints | 7 | 24 |
+| From Reddit | 1 | 14 (9 threads read, all with text) |
+| Companies covered | 3 of 4 | 4 of 4 |
+| Quotes verified | 7 of 7 | 24 of 26 |
+| Complaint credits | 40 | 108 |
+| Run cost | $0.07 | $0.11 |
+

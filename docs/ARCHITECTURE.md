@@ -194,6 +194,7 @@ The report is rendered from the structured objects in code (`renderReport`), not
 | Competitor discovery (Answers) | 20 | — | 0.010 |
 | Competitors ×3 (map, 2 scrapes, news search each) | 57 | 7.5k / 3.3k | 0.035 |
 | Complaints (2 searches with content) | 40 | 2.9k / 2.4k | 0.021 |
+| Complaints: Reddit per company (4 × 2 threads) | ~68 | (in the row above) | 0.034 |
 | Gap analysis | 0 | 1.7k / 3.2k | 0.003 |
 | Plans | 0 | 0.7k / 2.9k | 0.002 |
 | **Total** | **~101–121** | **~16k / 13k** | **~$0.06** |

@@ -24,6 +24,7 @@ const N_COMPETITORS = Number(process.env.STRATEGY_COMPETITORS ?? 3);
 const MAX_CREDITS = Number(process.env.STRATEGY_MAX_CREDITS ?? 250);
 const N_PLANS = Number(process.env.STRATEGY_PLANS ?? 3);
 const SNAPSHOT_DIR = process.env.STRATEGY_DATA_DIR ?? path.join(process.cwd(), '.data', 'strategy');
+const REDDIT_PER_COMPANY = Number(process.env.VOICE_REDDIT_PER_COMPANY ?? 2);
 const VOICE_DOMAINS = ['reddit.com', 'news.ycombinator.com', 'g2.com', 'capterra.com', 'trustpilot.com', 'producthunt.com'];
 const YEAR = new Date().getFullYear();
 
@@ -34,7 +35,9 @@ export type CompetitorIntel = Competitor & { positioning: string; key_features: 
 /** quote: verbatim from the source page (checked in code); severity: 1 annoyance, 2 real problem, 3 dealbreaker or churn. */
 export type Complaint = { about: string; theme: string; detail: string; quote: string; severity: number; source: number };
 /** What the complaint miner proposed vs kept. covered/companies = companies with at least one complaint. */
-export type VoiceStats = { proposed: number; verified: number; unverified: number; unattributed: number; covered: number; companies: number };
+export type VoiceStats = { proposed: number; verified: number; unverified: number; unattributed: number; covered: number; companies: number;
+  /** Per site: pages found, pages with readable text, verified complaints. */
+  byDomain?: Record<string, { pages: number; readable: number; complaints: number }> };
 export type Idea = { title: string; description: string; rationale: string; evidence: number[]; impact: number; effort: number; confidence: number; score: number };
 export type Plan = {
   idea: string;
@@ -545,6 +548,17 @@ async function mineComplaints(worker: LLM | null, me: Profile, comps: Competitor
     } catch {}
   }
   const names = [me.name, ...comps.map((c) => c.name)];
+  // One Reddit search per company (VOICE_REDDIT_PER_COMPANY threads each, 0 = off): the broad searches above rank
+  // review sites first, so Reddit got ~1 page in 10 and some competitors none. ~15 + n credits per company.
+  if (REDDIT_PER_COMPANY > 0) {
+    const reddit = await Promise.all(names.map((name) =>
+      canSpend(15 + REDDIT_PER_COMPANY)
+        ? searchWeb(`${name} ${me.category || ''} reddit complaints problems`.replace(/\s+/g, ' '), { limit: REDDIT_PER_COMPANY, scrape: true, includeDomains: ['reddit.com'] }).catch(() => null)
+        : null));
+    reddit.forEach((r, i) => {
+      for (const h of r?.hits ?? []) if (h.url && !hits.some((x) => x.url === h.url)) hits.push({ ...h, n: addSource(h.url, h.title ?? `Reddit: ${names[i]}`) });
+    });
+  }
   const stats: VoiceStats = { proposed: 0, verified: 0, unverified: 0, unattributed: 0, covered: 0, companies: names.length };
   if (!hits.length) return { complaints: [], threads: 0, stats };
 
@@ -552,9 +566,15 @@ async function mineComplaints(worker: LLM | null, me: Profile, comps: Competitor
     // Some review sites block scraping and come back empty: send only pages with text.
     const readable = hits.filter((h) => (h.content ?? '').length > 200 || (h.description ?? '').length > 80);
     const full = new Map(readable.map((h) => [h.n, tidy(h.content || h.description || '')]));
-    const per = Math.floor((worker.contextChars * 0.85) / Math.max(readable.length, 1));
-    // Read the complaint-heavy paragraphs (cons, low stars, "switched") instead of the top of each page.
-    const body = readable.map((h) => fence(h.n, h.url, `${h.title ?? ''}\n${complaintPassages(full.get(h.n)!, per)}`)).join('\n\n');
+    // At most PAGES_PER_CALL pages per extraction call, so each page keeps a useful share of the context.
+    // Batches alternate between the two worker models (each has its own per-minute token budget on Groq).
+    const PAGES_PER_CALL = 8;
+    const batches: (typeof readable)[] = [];
+    for (let i = 0; i < readable.length; i += PAGES_PER_CALL) batches.push(readable.slice(i, i + PAGES_PER_CALL));
+    const bodyOf = (b: typeof readable) => {
+      const per = Math.floor((worker.contextChars * 0.85) / Math.max(b.length, 1));
+      return b.map((h) => fence(h.n, h.url, `${h.title ?? ''}\n${complaintPassages(full.get(h.n)!, per)}`)).join('\n\n');
+    };
     const prompt = `You extract real customer complaints from forum threads and reviews. Companies of interest: ${names.join(', ')}.
 Return JSON: {"complaints": [{"about": one of ${JSON.stringify(names)},
  "theme": one of ${JSON.stringify(THEMES)},
@@ -583,11 +603,22 @@ Up to 20; aim for at least one per source that mentions any downside. Only compl
       return out;
     };
     const soft = (e: unknown) => { if (e instanceof LLMUnavailableError) throw e; return null; };
-    let list = check(await askJson(worker, prompt, body, 5000).catch(soft));
-    // One model sometimes returns little that survives the checks: try the other worker once.
-    if (list.length < 6) list = [...list, ...check(await askJson(getLLM('worker', 1) ?? worker, prompt, body, 5000).catch(soft))];
-    list = list.slice(0, 20);
+    const workerFor = (i: number) => (i % 2 === 0 ? worker : getLLM('worker', 1) ?? worker);
+    const results = await Promise.all(batches.map(async (b, i) => { await stagger(i); return askJson(workerFor(i), prompt, bodyOf(b), 5000).catch(soft); }));
+    let list = results.flatMap(check);
+    // One model sometimes returns little that survives the checks: with a single batch, try the other worker once.
+    if (list.length < 6 && batches.length === 1) list = [...list, ...check(await askJson(workerFor(1), prompt, bodyOf(batches[0]), 5000).catch(soft))];
+    list = list.slice(0, 24);
     stats.covered = names.filter((n) => list.some((c) => c.about === n)).length;
+    const dom = (u: string) => { try { return new URL(u).hostname.replace(/^(www|old|m)\./, ''); } catch { return '?'; } };
+    const byDomain: NonNullable<VoiceStats['byDomain']> = {};
+    for (const h of hits) {
+      const d = (byDomain[dom(h.url)] ??= { pages: 0, readable: 0, complaints: 0 });
+      d.pages++;
+      if (full.has(h.n)) d.readable++;
+      d.complaints += list.filter((c) => c.source === h.n).length;
+    }
+    stats.byDomain = byDomain;
     return { complaints: list, threads: hits.length, stats };
   }
   // Olostep-only: list the threads as evidence (no quotes to verify); Answers summarizes themes later in the gap step.
