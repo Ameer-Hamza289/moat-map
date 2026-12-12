@@ -73,6 +73,25 @@ The dependency rule points inward. Agents never call `fetch`, and the platform l
 
 ## 4. Components of the strategy agent (C4 level 3)
 
+**Input router.** Before the graph below runs, every message is routed by intent ([ADR 0014](adr/0014-input-router-before-the-pipeline.md)). Free rules come first, then one worker-model call for what they can't decide.
+
+```mermaid
+flowchart LR
+  msg([Message]) --> rules{Rules<br/>free}
+  rules -->|URL / domain| full[Full pipeline]
+  rules -->|hi, thanks, junk| chat[Canned reply<br/>0 credits]
+  rules -->|plan idea N| fu
+  rules -->|undecided| cls{Classifier<br/>worker LLM, 1 call}
+  cls -->|company name| full
+  cls -->|description| desc[Pipeline without the site stage]
+  cls -->|follow-up| fu{Follow-up}
+  cls -->|off-topic| chat
+  fu -->|plan in brief| show[Show it<br/>0 calls]
+  fu -->|plan missing| plan[Planner, one idea<br/>0 credits]
+  fu -->|brief answers it| ans[Answer from brief<br/>0 credits]
+  fu -->|needs fresh facts| web[Web research agent]
+```
+
 ```mermaid
 flowchart LR
   in([URL]) --> A[1 Own-site reader<br/>map → pick pages → scrape]
@@ -227,6 +246,8 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | No LLM key | Olostep-only mode: `llm_extract` + Answers replace the LLM steps ([ADR 0004](adr/0004-olostep-only-fallback.md)) |
 | LLM provider down mid-run | Failover per call to the next keyed provider, with a 60 s circuit breaker; if all are down, the stage re-runs on Olostep and the brief says which stages degraded ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)) |
 | Unhandled error or client disconnect | The trace is saved as `failed` or `aborted`; completed stages are checkpointed and `{"resume": run id}` continues without redoing them ([ADR 0011](adr/0011-stage-checkpoints-and-resume.md)) |
+| Junk or off-topic input ("hi", keyboard mash) | The input router replies with an example and spends 0 credits; a classifier outage falls back to a heuristic ([ADR 0014](adr/0014-input-router-before-the-pipeline.md)) |
+| Spam, scripted loops, many tabs, huge bodies | Body cap (413), per-user rate limit (429), one run per user (409), per-user and global daily credit quotas, stop spending when the client disconnects ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)) |
 | Prompt injection in a scraped page | Fenced `<source>` blocks, an untrusted-data policy in every prompt, an instruction filter with flags on the ledger, and no tools in the strategy agents ([ADR 0010](adr/0010-prompt-injection-defense.md)) |
 
 **Observability:**
@@ -260,6 +281,8 @@ How the eval is set up:
 - **Budget:** the whole eval has a credit budget (600 by default), and each case is capped too.
 - **Results:** they are committed under `eval/results/`.
 
+**Routing eval:** `npm run eval:routing` sends the 42 messages in `eval/routing.json` (URLs, names, descriptions, follow-ups with and without a brief, small talk, junk, an injection attempt) through the real router. It reports accuracy, how many were decided free by rules, classifier calls, junk blocked and the credits that saved, plus a confusion matrix. It spends LLM tokens only. With no LLM key (rules + heuristic only) it scores 34/42 (81%); the misses are follow-ups the brief can answer and off-topic text, which is what the classifier is for.
+
 **Tests:** `npm test` runs Vitest unit tests for the critic, schema repair, ledger and budget, the Olostep client (cache, dedupe, retries, budget refusal), ranking and diff logic, and the eval metrics. It also runs a full mock pipeline run that spends 0 credits.
 
 ## 10. Decision records
@@ -279,6 +302,8 @@ How the eval is set up:
 | [0011](adr/0011-stage-checkpoints-and-resume.md) | Stage checkpoints, traces saved on failure, and resume by run id |
 | [0012](adr/0012-verified-voice-of-the-customer.md) | Verified voice of the customer: verbatim quotes checked in code, fixed themes, pain matrix |
 | [0013](adr/0013-competitor-time-machine-and-backtested-forecasts.md) | Competitor time machine: Wayback history read through Olostep, forecasts, point-in-time backtest, hash-chained ledger |
+| [0014](adr/0014-input-router-before-the-pipeline.md) | An input router (free rules, then one small-model call) sends each message to the pipeline, a description run, a brief-only follow-up, or a zero-credit reply |
+| [0015](adr/0015-abuse-limits-and-credit-quotas.md) | Abuse limits: body cap, per-user rate limit, one run at a time, per-user and global daily credit quotas, stop spending when the client leaves |
 
 ## 11. Known limits and next steps
 

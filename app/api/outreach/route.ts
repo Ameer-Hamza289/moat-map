@@ -1,12 +1,17 @@
 // POST { company, report, sender } -> { subject, body, writer, credits }
 import { writeOutreach, type Sender } from '@/lib/outreach';
+import { getSession } from '@/lib/auth';
+import { admit } from '@/lib/limits';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
-  const b = (await req.json().catch(() => ({}))) as { company?: string; report?: string; sender?: Sender };
-  if (!b.company || !b.report || typeof b.report !== 'string') {
+  // LLM only (no Olostep credits): rate limit and body cap, no daily quota.
+  const gate = await admit(req, (await getSession())?.email, { spends: false, maxBytes: 200_000 }); // carries a report
+  if (!gate.ok) return gate.response;
+  const b = (gate.body ?? {}) as { company?: string; report?: string; sender?: Sender };
+  if (typeof b.company !== 'string' || !b.report || typeof b.report !== 'string') {
     return Response.json({ error: 'Body must be {"company": string, "report": string, "sender"?: {...}}' }, { status: 400 });
   }
   const s = b.sender ?? {};

@@ -54,6 +54,12 @@ export function buildFollowUpGoal(turns: Turn[], question: string, max = 4000): 
   return question + HEAD + ctx.slice(0, budget);
 }
 
+/** The brief a strategy follow-up is answered from (the server routes it; lib/router.ts). Bulky parts stay behind. */
+export function briefOf(turns: Turn[]): { profile: any; competitors: any[]; analysis: any; plans: any[] } | null {
+  const st = turns.find((t) => t.kind === 'strategy' && t.final?.strategy)?.final?.strategy;
+  return st ? { profile: st.profile, competitors: st.competitors ?? [], analysis: st.analysis, plans: st.plans ?? [] } : null;
+}
+
 /** A calm message for a rejected request; the raw status and body stay off screen. */
 export function httpError(status: number, kind: TurnKind): string {
   if (status === 400) return kind === 'followup' ? 'Please shorten your question.' : 'Please enter a website or company name.';
