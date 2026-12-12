@@ -2,6 +2,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PAGE_SIZE } from '@/lib/admin';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 export const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-[#0A1F33]/15 bg-white px-3 py-1.5 text-xs font-medium hover:bg-[#0A1F33]/[0.04] focus-visible:outline-2 focus-visible:outline-[#1D9BF0]';
 export const btnDanger = 'inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-400';
@@ -137,5 +139,17 @@ export function BarChart({ title, data, unit }: { title: string; data: { label: 
       </figcaption>
       <table className="sr-only"><caption>{title}</caption><tbody>{data.map((d) => <tr key={d.label}><th>{d.label}</th><td>{d.value}</td></tr>)}</tbody></table>
     </figure>
+  );
+}
+
+/**
+ * Markdown from a run (answers, briefs, the router's replies) as formatted text. Raw HTML is not rendered
+ * and unsafe link protocols are dropped (react-markdown defaults), so stored model output can't inject markup.
+ */
+export function Markdown({ children, className = '' }: { children: string; className?: string }) {
+  return (
+    <div className={`text-sm leading-6 text-[#0A1F33]/80 [&_a]:text-[#0B5CAD] [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_code]:rounded [&_code]:bg-[#0A1F33]/[0.06] [&_code]:px-1 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mt-3 [&_h2]:font-semibold [&_h3]:mt-2 [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-2 [&_strong]:font-semibold [&_strong]:text-[#0A1F33] [&_table]:my-2 [&_table]:w-full [&_table]:text-xs [&_td]:border [&_td]:border-[#0A1F33]/10 [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[#0A1F33]/10 [&_th]:px-2 [&_th]:py-1 [&_th]:text-left [&_ul]:list-disc [&_ul]:pl-5 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 ${className}`}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ node: _n, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> }}>{children}</ReactMarkdown>
+    </div>
   );
 }
