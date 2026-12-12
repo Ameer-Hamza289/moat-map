@@ -205,7 +205,9 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
 
 /** Count a sign-in attempt from this IP; true once it is over `max` in 15 minutes. Fails open if the store is down. */
 export async function tooManyAttempts(req: Request, scope: string, max: number): Promise<boolean> {
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
+  // Prefer x-real-ip: Vercel sets it to the connecting client and a client can't supply it. The first x-forwarded-for
+  // entry is client-controlled on hosts that append to the header, so it is only the fallback.
+  const ip = req.headers.get('x-real-ip')?.trim() || req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
   const n = await counterStore().incr(`${scope}:${ip}:${Math.floor(Date.now() / 900_000)}`, 1, 900).catch(() => 0);
   return n > max;
 }

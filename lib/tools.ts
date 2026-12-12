@@ -1,7 +1,7 @@
 // Agent tools: provider-neutral JSON-schema definitions the LLM sees + executors that call Olostep.
 // Add a problem-specific tool tomorrow by appending to TOOLS and EXECUTORS.
 import type { ToolDef } from './llm';
-import { searchWeb, readUrl, extractFromUrl, mapSite, quickAnswer } from './olostep';
+import { searchWeb, readUrl, extractFromUrl, mapSite, quickAnswer, CREDITS } from './olostep';
 
 export type ToolOutput = { summary: string; content: string; credits: number; sources: string[] };
 
@@ -72,11 +72,27 @@ const str = (v: unknown, name: string): string => {
   return v;
 };
 
+/** Most web_search may read in one call, whatever limit the model asks for (the schema says 10; models ignore it). */
+export const MAX_SEARCH_LIMIT = 10;
+const searchLimit = (v: unknown) => Math.min(MAX_SEARCH_LIMIT, Math.max(1, Math.floor(Number(v) || 5)));
+
+/** Worst-case Olostep credits of one tool call, so the agent loop can refuse a call before it is sent. */
+export function estimateToolCredits(name: string, input: Record<string, any> = {}): number {
+  switch (name) {
+    case 'web_search': return CREDITS.search + searchLimit(input.limit); // 15 + one per scraped result
+    case 'read_url': return CREDITS.scrape;
+    case 'extract': return CREDITS.scrapeLlmExtract;
+    case 'list_site_urls': return CREDITS.map;
+    case 'quick_answer': return CREDITS.answer;
+    default: return 0;
+  }
+}
+
 export async function runTool(name: string, input: Record<string, any>): Promise<ToolOutput> {
   switch (name) {
     case 'web_search': {
       const q = str(input.query, 'query');
-      const { hits, credits } = await searchWeb(q, { limit: input.limit ?? 5, includeDomains: input.include_domains });
+      const { hits, credits } = await searchWeb(q, { limit: searchLimit(input.limit), includeDomains: Array.isArray(input.include_domains) ? input.include_domains.filter((d: unknown) => typeof d === 'string') : undefined });
       const content = hits
         .map((h, i) => `### [${i + 1}] ${h.title ?? h.url}\nURL: ${h.url}\n${h.description ?? ''}\n\n${h.content ?? ''}`)
         .join('\n\n---\n\n');

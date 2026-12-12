@@ -65,3 +65,27 @@ describe('olo', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('olo cache bounds', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => { fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+  it('re-fetches after the TTL and evicts the oldest entry past the size cap', async () => {
+    vi.stubEnv('OLOSTEP_CACHE_TTL_MS', '1000');
+    vi.stubEnv('OLOSTEP_CACHE_MAX', '2');
+    const { olo } = await client();
+    fetchMock.mockImplementation(async () => ok({ result: { markdown_content: 'hi' } }));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    await olo('/scrapes', { url_to_scrape: 'https://a.com' });
+    await olo('/scrapes', { url_to_scrape: 'https://a.com' });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // cached
+    vi.setSystemTime(Date.now() + 1500);
+    await olo('/scrapes', { url_to_scrape: 'https://a.com' });
+    expect(fetchMock).toHaveBeenCalledTimes(2); // expired
+    await olo('/scrapes', { url_to_scrape: 'https://b.com' });
+    await olo('/scrapes', { url_to_scrape: 'https://c.com' }); // a.com is now the oldest of 3: evicted
+    await olo('/scrapes', { url_to_scrape: 'https://a.com' });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+});

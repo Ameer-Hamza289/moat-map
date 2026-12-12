@@ -520,7 +520,7 @@ Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d
     return { ...empty, ...v, name: v.name || fallbackName, sources: docs.map((d) => d.n) };
   }
   if (MOCK) return { ...empty, one_liner: 'Mock product', category: 'software' };
-  const r = await extractFromUrl(docs[0] ? website : website, {
+  const r = await extractFromUrl(website, {
     type: 'object',
     properties: {
       name: { type: 'string' }, one_liner: { type: 'string' }, category: { type: 'string' }, audience: { type: 'string' },

@@ -53,7 +53,7 @@ flowchart TB
     routes[API routes<br/>/api/strategy · /api/research · /api/compare · /api/outreach]
     agents[Agent layer<br/>lib/strategy.ts · company.ts · compare.ts · outreach.ts · agent.ts]
     platform[Platform layer<br/>olostep.ts · llm.ts · telemetry.ts · schemas.ts · critic.ts · pricing.ts]
-    store[(.data/<br/>snapshots + run traces)]
+    store[(MongoDB<br/>chats, checkpoints, snapshots,<br/>traces, ledgers, limit counters)]
   end
   ui -- POST JSON / NDJSON stream --> routes
   routes --> agents --> platform
@@ -213,7 +213,7 @@ The report is rendered from the structured objects in code (`renderReport`), not
 | Competitor discovery (Answers) | 20 | — | 0.010 |
 | Competitors ×3 (map, 2 scrapes, news search each) | 57 | 7.5k / 3.3k | 0.035 |
 | Complaints (2 searches with content) | 40 | 2.9k / 2.4k | 0.021 |
-| Complaints: Reddit per company (4 × 2 threads) | ~68 | (in the row above) | 0.034 |
+| Complaints: one Reddit search over all 4 companies (8 threads, added after the eval run) | ~23 | (in the row above) | 0.012 |
 | Gap analysis | 0 | 1.7k / 3.2k | 0.003 |
 | Plans | 0 | 0.7k / 2.9k | 0.002 |
 | **Total** | **~101–121** | **~16k / 13k** | **~$0.06** |
@@ -251,7 +251,7 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | Prompt injection in a scraped page | Fenced `<source>` blocks, an untrusted-data policy in every prompt, an instruction filter with flags on the ledger, and no tools in the strategy agents ([ADR 0010](adr/0010-prompt-injection-defense.md)) |
 
 **Observability:**
-- Every run writes `.data/runs/<run-id>.json` with every span: step, endpoint or model, credits, tokens, latency, retries, errors and schema outcomes.
+- Every run writes a trace (MongoDB `runs`, or `.data/runs/<run-id>.json` without a database) with every span: step, endpoint or model, credits, tokens, latency, retries, errors and schema outcomes.
 - The UI shows the same steps live, and the brief ends with a per-step cost table.
 
 ## 9. Evaluation
@@ -281,7 +281,7 @@ How the eval is set up:
 - **Budget:** the whole eval has a credit budget (600 by default), and each case is capped too.
 - **Results:** they are committed under `eval/results/`.
 
-**Routing eval:** `npm run eval:routing` sends the 42 messages in `eval/routing.json` (URLs, names, descriptions, follow-ups with and without a brief, small talk, junk, an injection attempt) through the real router. It reports accuracy, how many were decided free by rules, classifier calls, junk blocked and the credits that saved, plus a confusion matrix. It spends LLM tokens only. **Latest live result** (Groq `openai/gpt-oss-20b`, 52 cases): 52/52 correct, 24 decided free by rules, 28 classifier calls with 0 failures, all 24 junk and small-talk messages blocked, median 157 ms ([eval/results/routing-latest.md](../eval/results/routing-latest.md)). The first live run scored 35/42 because rate-limited classifier calls fell back to a heuristic that sent junk into paid runs; ADR 0014 records the fix.
+**Routing eval:** `npm run eval:routing` sends the 52 messages in `eval/routing.json` (URLs, names, descriptions, follow-ups with and without a brief, small talk, junk, an injection attempt) through the real router. It reports accuracy, how many were decided free by rules, classifier calls, junk blocked and the credits that saved, plus a confusion matrix. It spends LLM tokens only. **Latest live result** (Groq `openai/gpt-oss-20b`, 52 cases): 52/52 correct, 24 decided free by rules, 28 classifier calls with 0 failures, all 24 junk and small-talk messages blocked, median 157 ms ([eval/results/routing-latest.md](../eval/results/routing-latest.md)). The first live run scored 35/42 because rate-limited classifier calls fell back to a heuristic that sent junk into paid runs; ADR 0014 records the fix.
 
 **Tests:** `npm test` runs Vitest unit tests for the critic, schema repair, ledger and budget, the Olostep client (cache, dedupe, retries, budget refusal), ranking and diff logic, and the eval metrics. It also runs a full mock pipeline run that spends 0 credits.
 
@@ -307,7 +307,7 @@ How the eval is set up:
 
 ## 11. Known limits and next steps
 
-- **State is per process.** The in-memory cache and file snapshots don't survive serverless cold starts. The next step is Redis or SQLite behind the same `olo()` and `loadSnapshot()` interfaces.
+- **The response cache is per process.** Checkpoints, snapshots, traces, prediction ledgers and limit counters are in MongoDB and shared by every instance, but the Olostep response cache lives in each server process (bounded to 24 h and 2,000 entries), so serverless instances don't share it. The next step is Redis behind the same `olo()` interface.
 - **The golden set is small.** It has 4 startups with hand-curated competitor lists. Precision is measured; recall is not, because the curated lists are not exhaustive.
 - **The judge is an LLM.** Its scores are a signal, not ground truth. They should be spot-checked by a human and are best used to compare versions over time.
 - **Latency is mostly Groq free-tier waiting.** A paid tier or Claude would cut it to well under a minute with no code changes, using `LLM_PROVIDER`.

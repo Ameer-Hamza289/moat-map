@@ -9,11 +9,10 @@
 //   3. Backtest   the same forecaster, given only data up to a cutoff 12 months ago (point in time: pages after the
 //                 cutoff are removed in code), and a judge model scores each call against what happened after it.
 //                 The cutoff is after the models' training data, so a hit is not a memory.
-//   4. Ledger     live predictions are kept in .data/predictions/<host>.json in a hash chain with their timestamps;
+//   4. Ledger     live predictions are kept per host (MongoDB `predictions`, or .data/predictions/<host>.json; lib/store.ts) in a hash chain with their timestamps;
 //                 each run resolves the ones that came due, so the agent's accuracy is tracked over time.
 import { createHash } from 'crypto';
-import { promises as fs } from 'fs';
-import path from 'path';
+import { load, save } from './store';
 import { z } from 'zod';
 import { olo, MOCK } from './olostep';
 import { parseJsonObject, type LLM } from './llm';
@@ -26,7 +25,6 @@ const YEARS_BACK = Number(process.env.TIMEMACHINE_YEARS ?? 3);
 // in the past and can be settled from versions archived since.
 const BACKTEST_MONTHS = Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 18);
 const BACKTEST_HORIZON = Number(process.env.TIMEMACHINE_BACKTEST_HORIZON ?? 12);
-const LEDGER_DIR = () => process.env.PREDICTIONS_DIR ?? path.join(process.cwd(), '.data', 'predictions');
 const CDX = 'https://web.archive.org/cdx/search/cdx';
 
 export type PageKind = 'home' | 'pricing';
@@ -529,10 +527,10 @@ export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistor
 
 // ---------- 4. Ledger ----------
 
-const ledgerPath = (host: string) => path.join(LEDGER_DIR(), `${host.replace(/[^\w.-]/g, '')}.json`);
-
+// Stored through lib/store.ts, so the ledger lives in MongoDB when MONGODB_URI is set: on serverless hosts the
+// local disk is read-only or wiped, and a ledger kept there never accumulated past one run.
 export async function loadLedger(host: string): Promise<Prediction[]> {
-  try { return JSON.parse(await fs.readFile(ledgerPath(host), 'utf8')).predictions ?? []; } catch { return []; }
+  return (await load<{ predictions?: Prediction[] }>('predictions', host))?.predictions ?? [];
 }
 
 /** Append-only hash chain: each entry's hash covers the previous hash, so a past prediction cannot be edited silently. */
@@ -559,8 +557,7 @@ export function verifyChain(list: Prediction[]): boolean {
 }
 
 export async function saveLedger(host: string, list: Prediction[]) {
-  await fs.mkdir(LEDGER_DIR(), { recursive: true });
-  await fs.writeFile(ledgerPath(host), JSON.stringify({ host, verified: verifyChain(list), predictions: list }, null, 2));
+  await save('predictions', host, { host, verified: verifyChain(list), predictions: list });
 }
 
 export function ledgerStats(list: Prediction[], resolvedNow = 0): LedgerStats {

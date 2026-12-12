@@ -263,3 +263,23 @@ describe('competitorHistory (mock Olostep)', () => {
     expect(addMonths('2026-12-12', -12)).toBe('2025-12-12');
   });
 });
+
+describe('prediction ledger storage', () => {
+  it('round-trips through lib/store.ts (files without MONGODB_URI) and stays verifiable', async () => {
+    const { mkdtempSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const path = (await import('path')).default;
+    const { vi } = await import('vitest');
+    vi.stubEnv('MONGODB_URI', '');
+    vi.stubEnv('PREDICTIONS_DIR', mkdtempSync(path.join(tmpdir(), 'pred-')));
+    const tm = await import('../lib/timemachine');
+    const p = { id: 'p1', competitor: 'A', claim: 'raises prices', by: '2027-06', probability: 0.6, made_at: '2026-12-12', data_cutoff: '2026-12-12', status: 'open' } as any;
+    const list = tm.chain([], [p]);
+    await tm.saveLedger('a.com', list);
+    const back = await tm.loadLedger('a.com');
+    expect(back).toHaveLength(1);
+    expect(tm.verifyChain(back)).toBe(true);
+    expect(await tm.loadLedger('missing.com')).toEqual([]);
+    vi.unstubAllEnvs();
+  });
+});
