@@ -18,21 +18,26 @@ export function buildFollowUpGoal(turns: Turn[], question: string, max = 4000): 
   const fixed: string[] = []; // company, competitors, ideas (kept longest)
   let summary = '';
   if (st) {
-    fixed.push(`Company: ${st.profile.name}`);
-    summary = st.analysis.summary ?? '';
-    fixed.push(`Competitors: ${st.competitors.map((c: any) => `${c.name} (${c.pricing})`).join('; ')}`);
-    fixed.push(`Top ideas: ${rankIdeas(st.analysis.ideas).slice(0, 3).map((i, n) => `${n + 1}. ${i.title}`).join('; ')}`);
+    const name = st.profile?.name ?? first.text;
+    fixed.push(`Company: ${name} (${first.text})`);
+    fixed.push(`The user runs ${name} (${first.text}); "we"/"our" means ${name}. Answer the question about it.`);
+    summary = st.analysis?.summary ?? '';
+    fixed.push(`Competitors: ${(st.competitors ?? []).map((c: any) => `${c.name} (${c.pricing ?? 'pricing unknown'})`).join('; ')}`);
+    fixed.push(`Top ideas: ${rankIdeas(st.analysis?.ideas ?? []).slice(0, 3).map((i, n) => `${n + 1}. ${i.title}`).join('; ')}`);
   } else if (first?.final?.text) {
     summary = String(first.final.text).trim();
-    fixed.push(`Company: ${first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text}`);
+    const subj = first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text;
+    fixed.push(`Company: ${subj}`);
+    fixed.push(`The user was researching ${subj} earlier; answer the question about it.`);
   }
   const earlier = turns.slice(1).filter(t => t.kind === 'followup' && t.final?.text).slice(-2)
     .map(t => String(t.final.text).trim());
 
   const build = (earlierCap: number, summaryCap: number) => [
     fixed[0],
+    fixed[1],
     summary && `Summary: ${summary.slice(0, summaryCap)}`,
-    ...fixed.slice(1),
+    ...fixed.slice(2),
     ...earlier.map(e => e && earlierCap > 0 ? `Earlier answer: ${e.slice(0, earlierCap)}` : '').filter(Boolean),
   ].filter(Boolean).join('\n');
 

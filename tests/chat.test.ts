@@ -46,4 +46,16 @@ describe('chat model', () => {
     const g = buildFollowUpGoal([t({ kind: 'one', text: 'stripe.com', final: { text: '  Stripe is a payments firm.  ' } })], 'Q?');
     expect(g).toContain('Stripe is a payments firm.');
   });
+  it('names the site and who we is', () => {
+    const g = buildFollowUpGoal([first], 'Q?');
+    expect(g).toContain('Cal.com (cal.com)');
+    expect(g).toContain('"we"/"our" means Cal.com');
+  });
+  it('partial strategy final does not throw', () => {
+    const { competitors, ...rest } = st;
+    expect(() => buildFollowUpGoal([t({ kind: 'strategy', text: 'cal.com', final: { strategy: rest } })], 'Q?')).not.toThrow();
+  });
+  it('question over max is capped', () => {
+    expect(buildFollowUpGoal([first], 'q'.repeat(5000)).length).toBeLessThanOrEqual(4000);
+  });
 });
