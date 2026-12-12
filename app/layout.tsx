@@ -11,7 +11,7 @@ export const metadata = { title: APP_NAME, description: APP_TAGLINE };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={cn("font-sans", geist.variable)}>
+    <html lang="en" className={cn("font-sans", geist.variable)} suppressHydrationWarning /* extensions like Grammarly add attributes here */>
       <body><TooltipProvider>{children}</TooltipProvider></body>
     </html>
   );

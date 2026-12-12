@@ -1,27 +1,24 @@
 'use client';
-// Live run view as a log: lines appear one at a time as the agent works (a stage heading when a stage starts,
-// then each call with who ran it, what it did and its result). No vendor names on screen.
-import { useEffect, useRef, useState } from 'react';
+// The agent's work as a chat step list, the way Claude shows tool use: one plain-English line per step as it happens,
+// a spinner while it runs, a check when done; click a step to see what it looked at and found. When the run ends the
+// steps fold under one "Worked for…" line. No vendor names, tool names or raw input on screen.
+import { useEffect, useState } from 'react';
+import { AlertTriangleIcon, CheckIcon, ChevronRightIcon, CircleSlashIcon, Loader2Icon, SparklesIcon, XIcon } from 'lucide-react';
 import type { CallView, LogLine, RunView as View } from './run-view';
 import { duration } from './Brief';
 
 const mono = 'font-[family-name:var(--font-mono)]';
-const rule = 'border-[#0B3A5E]/10';
 const muted = 'text-[#0A1F33]/55';
-const focus = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
+const focus = 'rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
 
-// Keyframes live here so the component stays self-contained; reduced motion turns them all off.
 const CSS = `
-@keyframes rl-in { from { opacity: 0; transform: translateY(3px) } to { opacity: 1; transform: none } }
-@keyframes rl-blink { 50% { opacity: 0 } }
-@keyframes rl-pulse { 50% { opacity: .35 } }
-@keyframes rl-sh { from { background-position: 100% 0 } to { background-position: -100% 0 } }
-.rl-in { animation: rl-in .22s ease-out both; }
-.rl-cur { animation: rl-blink 1s steps(1) infinite; }
-.rl-pulse { animation: rl-pulse 1.4s ease-in-out infinite; }
-.rl-sh { background: linear-gradient(90deg, rgba(10,31,51,.55) 30%, #0A1F33 50%, rgba(10,31,51,.55) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rl-sh 1.8s linear infinite; }
-.rl-sum { list-style: none; } .rl-sum::-webkit-details-marker { display: none; }
-@media (prefers-reduced-motion: reduce) { .rl-in, .rl-cur, .rl-pulse, .rl-sh { animation: none; } .rl-sh { color: rgba(10,31,51,.55); background: none; } }
+@keyframes rv-in { from { opacity: 0; transform: translateY(3px) } to { opacity: 1; transform: none } }
+@keyframes rv-sh { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+.rv-in { animation: rv-in .22s ease-out both; }
+.rv-sh { background: linear-gradient(90deg, rgba(10,31,51,.5) 30%, #0A1F33 50%, rgba(10,31,51,.5) 70%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: rv-sh 1.8s linear infinite; }
+.rv-sum { list-style: none; } .rv-sum::-webkit-details-marker { display: none; }
+details[open] > .rv-sum .rv-chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .rv-in, .rv-sh, .animate-spin { animation: none; } .rv-sh { color: rgba(10,31,51,.5); background: none; } }
 `;
 
 // "1 web call", "3 web calls"; a zero count is left out ("") unless keepZero.
@@ -42,63 +39,49 @@ function useReveal(total: number, live: boolean) {
   return Math.min(n, total);
 }
 
-const TAG = {
-  olostep: { text: 'web', cls: 'text-[#0B6DB7]' },
-  llm: { text: 'ai', cls: 'text-[#9A5B0B]' },
-  both: { text: 'web+ai', cls: 'text-[#0B6DB7]' },
-  code: { text: 'check', cls: muted },
-} as const;
-
-function Time({ at }: { at?: number }) {
-  return <span className={`${muted} tabular-nums`}>{at != null ? clock(at) : ''}</span>;
+/** The dot on the rail: what state this step is in. */
+function Mark({ status }: { status: CallView['status'] | 'note' | 'warn' | 'think' }) {
+  const base = 'absolute -left-[31px] top-[7px] grid size-[18px] place-items-center rounded-full ring-4 ring-[#F3F9FE]';
+  if (status === 'working') return <span className={`${base} bg-white`}><Loader2Icon aria-label="Working" className="size-3.5 animate-spin text-[#1D9BF0]" /></span>;
+  if (status === 'done') return <span className={`${base} bg-[#1D9BF0]/12`}><CheckIcon aria-label="Done" strokeWidth={3} className="size-3 text-[#0B6DB7]" /></span>;
+  if (status === 'failed') return <span className={`${base} bg-[#B4431F]/10`}><XIcon aria-label="Failed" strokeWidth={3} className="size-3 text-[#B4431F]" /></span>;
+  if (status === 'stopped') return <span className={`${base} bg-[#0A1F33]/6`}><CircleSlashIcon aria-label="Stopped" className="size-3 text-[#0A1F33]/50" /></span>;
+  if (status === 'warn') return <span className={`${base} bg-[#9A5B0B]/10`}><AlertTriangleIcon aria-hidden className="size-3 text-[#9A5B0B]" /></span>;
+  if (status === 'think') return <span className={`${base} bg-white`}><SparklesIcon aria-hidden className="size-3 text-[#0A1F33]/45" /></span>;
+  return <span className={`${base} bg-white`}><span className="size-1.5 rounded-full bg-[#0A1F33]/30" /></span>;
 }
 
-function Cursor() {
-  return <span aria-hidden="true" className="rl-cur ml-0.5 inline-block h-[1.05em] w-[.5em] translate-y-[2px] bg-[#0A1F33]/70" />;
-}
-
-function Output({ c, elapsedMs }: { c: CallView; elapsedMs: number }) {
-  const meta = [c.credits ? `${c.credits} cr` : '', c.ms != null && c.ms >= 100 ? secs(c.ms) : ''].filter(Boolean).join(' · ');
-  if (c.status === 'working') {
-    const live = c.at != null ? ` ${secs(Math.max(0, elapsedMs - c.at))}` : '';
-    return <><span className="rl-sh">running{live}</span><Cursor /></>;
-  }
-  if (c.status === 'stopped') return <span className={muted}>stopped</span>;
-  if (c.status === 'failed') return <span className="text-[#B4431F]">failed{c.summary ? `: ${c.summary}` : ''}</span>;
-  return <><span className="text-[#0A1F33]/85">{c.summary ?? 'ok'}</span>{meta && <span className={muted}> · {meta}</span>}</>;
-}
-
-const ROW = 'grid grid-cols-[2.6rem_3.4rem_minmax(0,1fr)] gap-x-2';
-
-function Call({ c, elapsedMs }: { c: CallView; elapsedMs: number }) {
-  const tag = TAG[c.actor];
-  const pre = `overflow-auto rounded-lg border ${rule} bg-white p-2.5 text-[11.5px] leading-normal whitespace-pre-wrap break-words`;
-  const small = `mb-1 block text-[10.5px] tracking-[.08em] uppercase ${muted}`;
+function Step({ c, elapsedMs }: { c: CallView; elapsedMs: number }) {
+  const time = c.status === 'working'
+    ? (c.at != null ? secs(Math.max(0, elapsedMs - c.at)) : '')
+    : c.ms != null && c.ms >= 100 ? secs(c.ms) : '';
+  const found = c.status === 'working' ? 'Still working…' : c.status === 'stopped' ? 'Stopped before it finished.' : c.summary || (c.status === 'done' ? 'Done.' : 'It didn’t work this time.');
+  const cost = [c.credits ? count(c.credits, 'credit') : '', time].filter(Boolean).join(' · ');
   return (
-    <details>
-      <summary className={`rl-sum cursor-pointer ${ROW} rounded-md px-1 hover:bg-[#0A1F33]/[0.03] ${focus}`} title={c.label}>
-        <Time at={c.at} />
-        <span className={tag.cls}>{tag.text}</span>
-        <span className="min-w-0">
-          <span className="block truncate"><span className="font-semibold text-[#0A1F33]">{c.verb.toLowerCase()}</span> <span className={muted}>{c.target || c.label}</span></span>
-          <span className="block break-words"><span className={muted}>→ </span><Output c={c} elapsedMs={elapsedMs} /></span>
+    <details className="group">
+      <summary className={`rv-sum flex cursor-pointer items-baseline gap-2 py-1 pr-1 hover:text-[#0A1F33] ${focus}`}>
+        <span className={`min-w-0 flex-1 truncate ${c.status === 'working' ? '' : 'text-[#0A1F33]/85'}`}>
+          <span className={c.status === 'working' ? 'rv-sh font-medium' : 'font-medium'}>{c.label}</span>
+          {c.target && <span className={`ml-1.5 ${muted}`}>{c.target}</span>}
         </span>
+        <span className={`${mono} shrink-0 text-[11px] tabular-nums ${muted}`}>{time}</span>
+        <ChevronRightIcon aria-hidden className="rv-chev size-3.5 shrink-0 self-center text-[#0A1F33]/35 transition-transform" />
       </summary>
-      <div className="mt-1.5 mb-2 grid gap-2.5 pl-[6.6rem] sm:grid-cols-2">
-        <div><small className={small}>Input</small><pre className={pre}>{JSON.stringify(c.input, null, 2)}</pre></div>
-        <div><small className={small}>Result</small><pre className={pre}>{c.summary ?? (c.status === 'working' ? 'running…' : 'no result')}{c.credits != null ? `\n${c.credits} credit${c.credits === 1 ? '' : 's'}` : ''}</pre></div>
-      </div>
+      <dl className="mt-1 mb-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xl bg-white px-3.5 py-3 text-[13px] ring-1 ring-[#0B3A5E]/8">
+        {c.target && <><dt className={muted}>Looked at</dt><dd className="break-words">{c.target}</dd></>}
+        <dt className={muted}>{c.status === 'failed' ? 'What happened' : 'Found'}</dt>
+        <dd className={`break-words ${c.status === 'failed' ? 'text-[#B4431F]' : ''}`}>{found}</dd>
+        {cost && <><dt className={muted}>Cost</dt><dd className={`${mono} text-xs leading-5`}>{cost}</dd></>}
+      </dl>
     </details>
   );
 }
 
 function Line({ l, elapsedMs }: { l: LogLine; elapsedMs: number }) {
-  if (l.type === 'stage') return <p className={`mt-2.5 mb-1 px-1 font-semibold text-[#0A1F33] first:mt-0`}><span className={muted}>── </span>{l.label}</p>;
-  if (l.type === 'call') return <Call c={l.call} elapsedMs={elapsedMs} />;
-  if (l.type === 'think') return (
-    <p className={`${ROW} px-1`} title={l.text}><Time at={l.at} /><span className={TAG.llm.cls}>ai</span><span className={`min-w-0 truncate italic ${muted}`}>thinking: {l.text}</span></p>
-  );
-  return <p className={`${ROW} px-1`}><Time at={l.at} /><span className={l.warn ? 'text-[#B4431F]' : muted}>{l.warn ? 'warn' : 'note'}</span><span className={`min-w-0 break-words ${l.warn ? 'text-[#0A1F33]/85' : muted}`}>{l.text}</span></p>;
+  if (l.type === 'stage') return <p className={`pt-3 pb-0.5 text-[11px] font-semibold tracking-[.08em] uppercase ${muted}`}>{l.label}</p>;
+  if (l.type === 'call') return <><Mark status={l.call.status} /><Step c={l.call} elapsedMs={elapsedMs} /></>;
+  if (l.type === 'think') return <><Mark status="think" /><p className={`truncate py-1 italic ${muted}`} title={l.text}>{l.text}</p></>;
+  return <><Mark status={l.warn ? 'warn' : 'note'} /><p className={`py-1 break-words ${l.warn ? 'text-[#0A1F33]/85' : muted}`}>{l.text}</p></>;
 }
 
 export default function RunView({ view, running, elapsedMs, credits, finalCost, done, collapsed, onToggle }: {
@@ -106,49 +89,39 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
   sources?: number; done: boolean; collapsed: boolean; onToggle: () => void; compact?: boolean;
 }) {
-  const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
   const ms = finalCost?.ms ?? elapsedMs;
   const shown = useReveal(view.lines.length, running);
   const lines = view.lines.slice(0, shown);
-  const waiting = running && (shown < view.lines.length || !view.calls.some((c) => c.status === 'working'));
-  const [who, what] = view.caption ? [view.caption.split(' · ')[0], view.caption.slice(view.caption.indexOf(' · ') + 3)] : ['', ''];
-
-  // Follow the newest line while running, unless the reader scrolled up to look at something.
-  const box = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  useEffect(() => { const b = box.current; if (b && running && atEnd.current) b.scrollTop = b.scrollHeight; }, [shown, running, elapsedMs]);
+  const open = running || !collapsed;
+  const now = view.caption ? view.caption.slice(view.caption.indexOf(' · ') + 3) : null;
+  const creditText = view.creditCap != null ? `${cr} of ${view.creditCap} credits` : count(cr, 'credit', true);
+  const steps = view.calls.length;
 
   return (
-    <section className="min-w-0 text-[13px]">
+    <section className="min-w-0 text-[14px] leading-6">
       <style>{CSS}</style>
-      {running && (
-        <p role="status" className={`flex items-center gap-3 pb-2.5 ${muted}`} title={view.caption ?? undefined}>
-          <span aria-hidden="true" className="rl-pulse size-2 shrink-0 rounded-full bg-[#1D9BF0]" />
-          <span className="min-w-0 flex-1 truncate">{view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <span className="rl-sh">Working…</span>}</span>
-          <span className={`${mono} shrink-0 text-xs tabular-nums`}>{clock(ms)} · {view.creditCap != null ? `${cr} of ${view.creditCap} credits` : count(cr, 'credit', true)}</span>
+      {running ? (
+        <p role="status" className="flex items-center gap-2.5">
+          <Loader2Icon aria-hidden className="size-4 shrink-0 animate-spin text-[#1D9BF0]" />
+          <span className="rv-sh min-w-0 flex-1 truncate font-medium">{now ?? (steps ? 'Thinking about the next step' : 'Reading your message')}</span>
+          <span className={`${mono} shrink-0 text-xs tabular-nums ${muted}`}>{clock(ms)} · {creditText}</span>
         </p>
+      ) : (
+        <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`group inline-flex items-center gap-1.5 text-[13px] ${muted} hover:text-[#0A1F33] ${focus}`}>
+          <ChevronRightIcon aria-hidden className={`size-4 transition-transform ${collapsed ? '' : 'rotate-90'}`} />
+          {[`${done ? 'Worked for' : 'Stopped after'} ${duration(ms)}`, count(steps, 'step'), count(cr, 'credit')].filter(Boolean).join(' · ')}
+        </button>
       )}
 
-      {done && (
-        <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} pb-3 text-sm`}>
-          <span><b>Done</b>{strategy ? ' · 6 stages, every claim checked' : view.calls.length ? ` · ${count(view.calls.length, 'step')}` : ''}</span>
-          <span className={`${mono} flex flex-wrap items-center gap-x-2 text-xs ${muted}`}>
-            <span>{[count(finalCost?.olostepCalls ?? view.olostepCalls, 'web call'), count(finalCost?.llmCalls ?? view.llmCalls, 'analysis step'), count(cr, 'credit'), duration(ms)].filter(Boolean).join(' · ')}</span>
-            <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={`${focus} text-[#1D9BF0] hover:underline`}>{collapsed ? 'Show log' : 'Hide log'}</button>
-          </span>
-        </div>
-      )}
-
-      {!collapsed && (lines.length > 0 || running) && (
-        <div
-          ref={box} role="log" aria-label="Run log" aria-live="off"
-          onScroll={(e) => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 40; }}
-          className={`${mono} ${done ? 'mt-3' : ''} max-h-[22rem] overflow-y-auto rounded-xl border ${rule} bg-[#0A1F33]/[0.025] p-2.5 text-[12px] leading-[1.6]`}
-        >
-          {lines.map((l, i) => <div key={l.type === 'call' ? l.call.id : `${l.type}-${i}`} className="rl-in py-[3px]"><Line l={l} elapsedMs={elapsedMs} /></div>)}
-          {waiting && <p className={`${ROW} px-1 py-[3px] ${muted}`}><span /><span /><span><Cursor /></span></p>}
-        </div>
+      {open && lines.length > 0 && (
+        <ol role="log" aria-label="What the agent did" aria-live="off" className="mt-2 ml-[9px] border-l border-[#0B3A5E]/12 pl-[22px]">
+          {lines.map((l, i) => (
+            <li key={l.type === 'call' ? l.call.id : `${l.type}-${i}`} className="rv-in relative">
+              <Line l={l} elapsedMs={elapsedMs} />
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );

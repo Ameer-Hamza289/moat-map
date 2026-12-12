@@ -49,6 +49,36 @@ describe('runStrategy with description: true', () => {
     expect(names).not.toContain('profile_from_description'); // reused from the checkpoint
     expect(again.at(-1).type).toBe('final');
   });
+
+  it('a resume of a resume that was cut short still knows it is a description, and never looks up a website', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'desc-chain-'));
+    vi.resetModules();
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    vi.stubEnv('LLM_PROVIDER', 'none');
+    vi.stubEnv('STRATEGY_DATA_DIR', dir);
+    vi.stubEnv('RUNS_DIR', dir);
+    const { runStrategy } = await import('../lib/strategy');
+    const text = 'I sell custom family portraits from Lahore to clients abroad';
+    const idOf = async (gen: AsyncGenerator<any>) => { let id = ''; for await (const e of gen) if (e.type === 'run') id = e.runId; return id; };
+
+    const a = await idOf(runStrategy(text, { description: true, faultAt: 'competitors' }) as AsyncGenerator<any>);
+    // The resumed attempt stops again before finishing a stage: its own id must still be resumable.
+    const b = await idOf(runStrategy(text, { resume: a, faultAt: 'competitors' }) as AsyncGenerator<any>);
+    const third: any[] = [];
+    for await (const e of runStrategy(text, { resume: b })) third.push(e);
+    const names = third.filter((e) => e.type === 'tool_call').map((e) => e.name);
+    expect(names).not.toContain('find_website');
+    expect(names).not.toContain('profile_from_description');
+    expect(third.at(-1).type).toBe('final');
+
+    // No checkpoint at all (unknown id): starting over still treats a sentence as a description.
+    const fresh: any[] = [];
+    for await (const e of runStrategy(text, { resume: 'no-such-run' })) fresh.push(e);
+    const freshNames = fresh.filter((e) => e.type === 'tool_call').map((e) => e.name);
+    expect(freshNames).toContain('profile_from_description');
+    expect(freshNames).not.toContain('find_website');
+    vi.unstubAllEnvs();
+  });
 });
 
 describe('profileFromDescription without an LLM', () => {

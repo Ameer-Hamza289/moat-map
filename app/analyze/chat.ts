@@ -10,7 +10,16 @@ export type Turn = {
   resume?: string; // strategy run id to resume from on Try again (finished stages are reused, not re-paid)
 };
 
-export const subjectOf = (turns: Turn[]): string => turns[0]?.text ?? '';
+/** What the chat is about: the business name the agent found, else the first message (cut short when it's a description). */
+export function subjectOf(turns: Turn[]): string {
+  const t = turns[0];
+  if (!t) return '';
+  const profiled = t.steps.find((s) => s.kind === 'tool' && s.id === 'profile' && s.ok);
+  const name = t.final?.strategy?.profile?.name || (profiled?.kind === 'tool' ? profiled.summary?.split(':')[0] : '');
+  if (name?.trim()) return name.trim();
+  if (t.kind === 'compare') return `${t.text} vs ${t.b}`;
+  return t.text.length > 48 ? `${t.text.slice(0, 47).trimEnd()}…` : t.text;
+}
 
 const HEAD = '\n\nContext from this conversation (research the live web to answer; cite sources):\n';
 

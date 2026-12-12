@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { critiqueAnalysis, diffSnapshots, isLikelyRival, prices, toAnalysis, type Snapshot } from '../lib/strategy';
-import { pickPages, normalizeUrl, nameFromHost } from '../lib/company';
+import { pickPages, normalizeUrl, nameFromHost, matchesName } from '../lib/company';
 import { parseJsonObject } from '../lib/llm';
 
 describe('toAnalysis', () => {
@@ -105,5 +105,21 @@ describe('competitor discovery guards', () => {
     expect(isLikelyRival({ url: 'https://randomblog.com', title: 'Our holiday photos' }, cat)).toBe(false);
     expect(isLikelyRival({ url: 'https://blackcamels.com.pk', title: 'Black Camels | Abayas in Pakistan' }, cat)).toBe(true);
     expect(isLikelyRival({ url: 'https://x.com', title: 'anything' }, '')).toBe(false);
+  });
+});
+
+describe('matchesName: a website lookup never guesses', () => {
+  it('accepts the business the user named', () => {
+    expect(matchesName('Notion', { url: 'https://www.notion.so' })).toBe(true);
+    expect(matchesName('Black Camels', { url: 'https://blackcamels.com.pk/' })).toBe(true);
+    expect(matchesName('cal', { url: 'https://cal.com' })).toBe(true);
+    expect(matchesName('Hurmah abayas', { url: 'https://hurmah.com' })).toBe(true);
+    expect(matchesName('Acme', { url: 'https://getacme.io', title: 'Acme — scheduling' })).toBe(true);
+  });
+  it('rejects an unrelated site, and a sentence is never a name', () => {
+    const sentence = 'I am from Pakistan, I want to start a business on international level selling family art';
+    expect(matchesName(sentence, { url: 'https://stripe.com', title: 'Stripe | Financial Infrastructure' })).toBe(false);
+    expect(matchesName('Family Portraits', { url: 'https://stripe.com', title: 'Stripe' })).toBe(false);
+    expect(matchesName('Notion', { url: 'not a url' })).toBe(false);
   });
 });

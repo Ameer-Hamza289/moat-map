@@ -16,7 +16,7 @@ import { attribute, canonicalTheme, complaintPassages, painMatrix, renderPainTab
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, MOCK, type SearchHit } from './olostep';
 import { Run, type CostReport } from './telemetry';
 import { validate, ProfileSchema, CompetitorExtractSchema, ComplaintsSchema, AnalysisSchema, PlansSchema } from './schemas';
-import { normalizeUrl, nameFromHost, looksLikeUrl, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
+import { normalizeUrl, nameFromHost, looksLikeUrl, matchesName, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
 import { normalizeCitations } from './critic';
 import { competitorHistory, forecast, backtest, resolve, when, loadLedger, saveLedger, chain, ledgerStats, type CompetitorHistory, type TimeMachine } from './timemachine';
 
@@ -142,7 +142,10 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
   // No checkpoint (the run stopped before its first stage finished): start over if we know the startup.
   if (opts.resume && !resumed && !input) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
   input = resumed?.input ?? input;
-  const described = resumed ? resumed.mode === 'description' : !!opts.description;
+  // Starting over after a resume with no checkpoint skips the router, so tell a description (several words, not a
+  // URL) from a site here; otherwise "find the official website" of a whole sentence lands on some unrelated company.
+  const described = resumed ? resumed.mode === 'description'
+    : opts.description ?? (!!opts.resume && /\s/.test(input.trim()) && !looksLikeUrl(input));
   const run = new Run('strategy', input, opts.maxCredits ?? MAX_CREDITS);
   const llm = getLLM('main');
   const writer = llm ? `${providerLabel(llm.provider)} (${llm.model})` : 'Olostep llm_extract + Answers';
@@ -168,6 +171,9 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     await saveCheckpoint(ck);
     return v;
   };
+  // A resumed run has a new id: save the reused stages under it at once, so stopping it again before its next stage
+  // finishes still leaves something to resume (else Try again would start over from nothing).
+  if (resumed) await saveCheckpoint(ck);
   const fault = (stage: Stage) => { if (opts.faultAt === stage) throw new Error(`Injected fault at stage "${stage}" (test hook)`); };
 
   // LLM -> Olostep failover per stage: if every LLM provider is down (lib/llm.ts failover + circuit breaker),
@@ -204,10 +210,11 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         yield { type: 'tool_call', id: 'own_resolve', name: 'find_website', input: { query: `${input} official website` } };
         mark = run.credits;
         const r = await run.step('own_site', () => searchWeb(`${input} official website`, { limit: 6, scrape: false }));
-        const hit = r.hits.find((h) => h.url && !NOT_OFFICIAL.test(new URL(h.url).hostname));
+        // Only a site whose domain or title carries the name counts; otherwise stop with an error, never guess.
+        const hit = r.hits.find((h) => h.url && !NOT_OFFICIAL.test(new URL(h.url).hostname) && matchesName(input, h));
         if (!hit) {
-          yield { type: 'tool_result', id: 'own_resolve', name: 'find_website', summary: 'No website found', credits: since(mark), ok: false };
-          yield { type: 'error', message: `Could not find a website for "${input}". Paste your URL instead.` };
+          yield { type: 'tool_result', id: 'own_resolve', name: 'find_website', summary: 'No matching website found', credits: since(mark), ok: false };
+          yield { type: 'error', message: `Couldn’t find a website for "${clip(input, 60)}". Send the site’s address (like yourbusiness.com), or describe what you sell and who buys it.` };
           finished = true;
           return;
         }
@@ -355,7 +362,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       await save('history', histories);
       for (const h of histories) {
         const span = h.pages.length ? `${h.pages[0].at.slice(0, 7)} to ${h.pages.at(-1)!.at.slice(0, 7)}` : '';
-        yield { type: 'tool_result', id: `history_${h.competitor}`, name: 'site_history', summary: h.pages.length ? `${h.pages.length} archived versions, ${span}; ${h.events.length} changes` : (h.note ?? 'No history'), credits: h.pages.length + (h.newPaths ? 2 : 0), ok: h.pages.length > 0 };
+        yield { type: 'tool_result', id: `history_${h.competitor}`, name: 'site_history', summary: h.pages.length ? `${h.pages.length} archived versions, ${span}; ${h.events.length} changes` : (h.note ?? 'No history'), credits: h.pages.length + (h.newPaths ? 2 : 0), ok: h.pages.length > 0 || !!h.note?.startsWith('No archived') }; // a site never archived is a fact, not a failure
       }
     }
 

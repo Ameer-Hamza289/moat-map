@@ -29,11 +29,6 @@ const HERO_CSS = `
   .hero-underline{animation:none;stroke-dashoffset:0}
 }`;
 
-const MODES = [
-  { id: 'strategy', label: 'My startup', placeholder: 'yourstartup.com', button: 'Analyze my startup' },
-  { id: 'one', label: 'One competitor', placeholder: 'competitor.com', button: 'Research this rival' },
-] as const;
-type ModeId = (typeof MODES)[number]['id'];
 
 const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'rival-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'rival-a.com/changelog'];
 
@@ -51,9 +46,9 @@ export default function Hero() {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState('');
   const [starting, setStarting] = useState(false);
-  const [mode, setMode] = useState<ModeId>('strategy');
-  const m = MODES.find((x) => x.id === mode)!;
-  const domain = toDomain(url);
+  // A phrase ("an online abaya store in Lahore") is a description and goes through as typed; one word is a site or name.
+  const described = /\s/.test(url.trim());
+  const domain = described ? '' : toDomain(url);
   const short = domain.length > 22 ? `${domain.slice(0, 21)}…` : domain;
 
   // Scroll depth: the cloud layers move slower than the page. Nothing else in the hero reacts to scroll.
@@ -64,10 +59,10 @@ export default function Hero() {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (!domain) { input.current?.focus(); return; }
+    if (!domain && !described) { input.current?.focus(); return; }
     if (!starting) setStarting(true); // WorkflowHero plays the fast pass, then calls go()
   }
-  const go = () => router.push(`/analyze?startup=${encodeURIComponent(domain)}${mode === 'one' ? '&mode=one' : ''}`);
+  const go = () => router.push(`/analyze?startup=${encodeURIComponent(described ? url.trim() : domain)}`);
 
   return (
     <section className="relative overflow-hidden">
@@ -103,25 +98,10 @@ export default function Hero() {
             {AFTER.map((w, i) => <span key={w}><span className="hero-word text-[#0A1F33]/35" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
           </h1>
 
-          {/* One card: what to analyze, then the URL */}
+          {/* One card: a website or a short description */}
           <form onSubmit={submit} className="hero-rise mt-10 w-full max-w-xl rounded-2xl bg-white/80 p-2 text-left shadow-[0_24px_50px_-24px_rgba(11,58,94,0.45)] ring-1 ring-[#0B3A5E]/10 backdrop-blur" style={{ animationDelay: '650ms' }}>
-            <div role="radiogroup" aria-label="What to analyze" className="flex gap-1 px-1 pb-2">
-              {MODES.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={mode === x.id}
-                  disabled={starting}
-                  onClick={() => setMode(x.id)}
-                  className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === x.id ? 'bg-[#EAF6FE] text-[#0B6DB7]' : 'text-[#0A1F33]/55 hover:text-[#0A1F33]'}`}
-                >
-                  {x.label}
-                </button>
-              ))}
-            </div>
             <div className="flex flex-col gap-2 sm:flex-row">
-              <label htmlFor="hero-url" className="sr-only">{mode === 'one' ? 'Competitor’s website' : 'Your startup’s website'}</label>
+              <label htmlFor="hero-url" className="sr-only">Your website, or a description of your business</label>
               <input
                 ref={input}
                 id="hero-url"
@@ -129,8 +109,9 @@ export default function Hero() {
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 disabled={starting}
-                placeholder={m.placeholder}
-                autoComplete="url"
+                placeholder="yourbusiness.com or a short description"
+                autoComplete="off"
+                maxLength={500}
                 className="h-12 w-full rounded-xl border border-[#0B3A5E]/12 bg-white px-4 text-base outline-none transition focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/20 disabled:opacity-70 sm:flex-1"
               />
               <button
@@ -138,7 +119,7 @@ export default function Hero() {
                 disabled={starting}
                 className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#0B3A5E] px-5 font-medium text-white transition hover:bg-[#0A2F4D] focus-visible:ring-4 focus-visible:ring-[#1D9BF0]/40 focus-visible:outline-none disabled:cursor-wait"
               >
-                {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>{m.button}<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
+                {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>Analyze my business<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
               </button>
             </div>
           </form>

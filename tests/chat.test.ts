@@ -10,8 +10,14 @@ const st = (fixture as any).strategy;
 
 describe('chat model', () => {
   it('subjectOf', () => {
-    expect(subjectOf([first])).toBe('cal.com');
+    expect(subjectOf([first])).toBe(st.profile.name || 'cal.com');
     expect(subjectOf([])).toBe('');
+    // A description, mid-run: the profiled name once the profile step is done, else the text cut short.
+    const long = 'I am from Pakistan, I want to start a business on international level selling family art';
+    expect(subjectOf([t({ kind: 'strategy', text: long })])).toBe(`${long.slice(0, 47).trimEnd()}…`);
+    const profiled = t({ kind: 'strategy', text: long, steps: [{ kind: 'tool', id: 'profile', name: 'profile_from_description', input: {}, ok: true, summary: 'Family Art Studio: custom portraits' }] });
+    expect(subjectOf([profiled])).toBe('Family Art Studio');
+    expect(subjectOf([t({ kind: 'strategy', text: 'cal.com' })])).toBe('cal.com');
   });
   it('goal has question and context', () => {
     const q = 'What should we price the team plan at?';
@@ -75,9 +81,10 @@ describe('Thread', () => {
     expect(html).toContain('cal.com');
     expect(html).toContain('How does Calendly price enterprise?');
     expect(html).toContain('Cal.com');
-    expect(html.match(/<b>Done<\/b>/g)).toHaveLength(1);
+    expect(html.match(/Worked for/g)).toHaveLength(1);
     expect(html.match(/role="status"/g)).toHaveLength(1);
-    expect(html).toContain('Session');
+    expect(html).not.toContain('Session');
+    expect(html).toContain('rounded-br-md'); // your message is a bubble
     expect(html).not.toMatch(/Olostep|LLM|Groq|\/v1\//);
   });
 });
@@ -102,7 +109,7 @@ describe('fix round 1', () => {
     const steps = [{ kind: 'tool' as const, id: 'w', name: 'web_search', input: { query: 'x' }, summary: 's', credits: 2, ok: true }];
     const turns = [t({ id: '1', text: 'Q?', steps, credits: 2, elapsedMs: 7000, collapsed: true, final: { type: 'final', text: 'Answer [1]', sources: ['https://a.com'], credits: 2, steps: 3 } })];
     const html = renderToString(createElement(Thread, { turns, hasLlm: true, onToggle() {}, onRetry() {} }));
-    expect(html).toContain('1 web call · 2 credits · 7s');
+    expect(html).toContain('Worked for 7s · 1 step · 2 credits');
     expect(html).not.toContain('0 analysis');
     expect(html).toMatch(/1 step(?!s)/);
     expect(html).not.toContain('3 steps · 2 credits');

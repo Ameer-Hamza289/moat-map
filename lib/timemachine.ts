@@ -285,7 +285,7 @@ export async function competitorHistory(
 
   const events = diffPages(pages);
   if (newPaths) events.push({ competitor: c.name, at: newPaths.to, kind: 'paths', what: `Sitemap gained ${newPaths.paths.length} sections since ${newPaths.from}: ${newPaths.paths.slice(0, 8).join(', ')}`, archiveUrl: newPaths.archiveUrl });
-  const note = !jobs.length ? 'No Wayback Machine captures found' : !pages.length ? 'Archived pages could not be read' : undefined;
+  const note = !jobs.length ? 'No archived copies of this site yet' : !pages.length ? 'Archived pages could not be read' : undefined;
   return { competitor: c.name, website: c.website, pages, events: events.sort((a, b) => a.at.localeCompare(b.at)), newPaths, note };
 }
 

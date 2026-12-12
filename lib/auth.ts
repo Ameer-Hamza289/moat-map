@@ -42,13 +42,15 @@ export function isAllowed(email: string) {
   return !list?.length || list.includes(email.toLowerCase());
 }
 
-/** The one admin account: ADMIN_EMAIL + ADMIN_PASSWORD in .env.local. Unset = admin sign-in is off. */
+/** The one admin account: ADMIN_EMAIL + ADMIN_PASSWORD in the env. Either unset = admin sign-in is off. */
 export function isAdminLogin(email: string, password: string) {
   const want = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const pass = process.env.ADMIN_PASSWORD;
   if (!want || !pass) return false;
   const h = (v: string) => createHash('sha256').update(v).digest(); // equal lengths for timingSafeEqual
-  return timingSafeEqual(h(email.trim().toLowerCase()), h(want)) && timingSafeEqual(h(password), h(pass));
+  // Compare both every time, so timing doesn't say which one was wrong.
+  const ok = [timingSafeEqual(h(email.trim().toLowerCase()), h(want)), timingSafeEqual(h(password), h(pass))];
+  return ok.every(Boolean);
 }
 
 /** Only same-site paths, so ?next= can't bounce users to another site. */

@@ -45,11 +45,12 @@ const STEPS = ['Site map', 'Page reads', 'Web search', 'Forums and reviews', 'Ci
 
 
 const FAQ = [
-  ['How does it work?', 'It maps your site and reads your key pages, finds your closest competitors, and pulls forum and review threads with their full text. The brief is written only from those pages, so every claim links to its source.'],
+  ['How does it work?', 'It reads your site, or works from your description if you have none, finds your closest competitors in the same market, and pulls forum and review threads with their full text. The brief is written only from those pages, so every claim links to its source.'],
+  ['Is it only for software?', 'No. It works for online shops and local services too, and looks for rivals selling to the same customers, in the same country when you sell locally. News sites, directories and marketplaces are left out.'],
   ['How much does a run cost?', 'About 120 credits for a full strategy run, with a hard cap of 250. The app shows the running total as it works.'],
   ['What data does it read?', 'Public pages only: your site, your competitors’ sites, and public forum and review pages. No logins, no private data.'],
   ['Is anything saved?', 'The last run for each site is kept on the server, so the next run can show what changed: new launches, price moves and new complaints.'],
-  ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time.'],
+  ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time. If a step fails, Try again picks up where it stopped instead of starting over.'],
 ] as const;
 
 export default function Landing() {
@@ -200,15 +201,15 @@ export default function Landing() {
       <section className="px-5 pb-20">
         <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3A5E] via-[#0F4C7A] to-[#1D9BF0] px-6 py-16 text-center text-white sm:px-12">
           <h2 className={`${display} mx-auto max-w-2xl text-3xl font-semibold sm:text-4xl`}>
-            See your market through your rivals’ complaints. <span className="text-white/50">It takes one URL.</span>
+            See your market through your rivals’ complaints. <span className="text-white/50">It takes one URL, or one sentence.</span>
           </h2>
           <div className="mx-auto mt-8 w-full max-w-xl">
             <CtaGlow>
           <form action="/analyze" method="get" className="flex w-full flex-col gap-2 sm:flex-row">
-            <label htmlFor="cta-url" className="sr-only">Your startup’s website</label>
-            <input id="cta-url" name="startup" required placeholder="yourstartup.com" className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
+            <label htmlFor="cta-url" className="sr-only">Your website, or a description of your business</label>
+            <input id="cta-url" name="startup" required maxLength={500} placeholder="yourbusiness.com, or describe what you sell"className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
             <button type="submit" className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 font-medium text-[#0B3A5E] transition hover:bg-[#EAF6FE] focus-visible:ring-4 focus-visible:ring-[#7CC8F5]/50 focus-visible:outline-none">
-              Analyze my startup<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" />
+              Analyze my business<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" />
             </button>
           </form>
             </CtaGlow>

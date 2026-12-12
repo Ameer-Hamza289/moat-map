@@ -42,13 +42,23 @@ describe('admit', () => {
     expect((await admit(post({}), 'b@x.com', { spends: false })).ok).toBe(true);
   });
 
-  it('allows one run at a time per user, and frees it when the stream ends', async () => {
+  it('runs one at a time per user: a new run replaces the old, which stops and still counts its credits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const first = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
-    expect(first.ok).toBe(true);
-    const second = await admit(post({}), 'a@x.com', { spends: true });
-    expect(second.ok ? 0 : second.response.status).toBe(409);
-    await drain(first.track(spend(10)));
-    expect((await admit(post({}), 'a@x.com', { spends: true })).ok).toBe(true);
+    let after = 0;
+    async function* slow() { yield { type: 'tool_result', credits: 30 } as any; vi.advanceTimersByTime(3000); yield { type: 'tool_result', credits: 30 } as any; after++; yield { type: 'final', credits: 60 } as any; }
+    const it1 = first.track(slow());
+    await it1.next();
+    const second = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    expect(second.ok).toBe(true); // a stale or abandoned run never blocks the next one
+    expect((await it1.next()).done).toBe(true); // the old run stops at its next event
+    expect(after).toBe(0);
+    await drain(second.track(spend(10)));
+    const third = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    expect(third.creditsLeft).toBe(130); // 200 - 60 (old run, both steps it paid for) - 10
+    await third.release();
+    await first.release(); // the replaced run's release leaves the newer lock alone
+    vi.useRealTimers();
   });
 
   it('frees the lock when the route rejects the body', async () => {

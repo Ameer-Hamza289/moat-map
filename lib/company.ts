@@ -66,6 +66,23 @@ export function normalizeUrl(s: string): string {
   const u = new URL(/^https?:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`);
   return `${u.protocol}//${u.host}`;
 }
+/**
+ * Is this search hit the site of the business the user named? Its domain (or title) must carry the name:
+ * "Black Camels" -> blackcamels.com.pk yes, "Notion" -> notion.so yes, a sentence about family art -> stripe.com no.
+ * A lookup with no matching hit is an error, never a guess: a wrong site would analyze someone else's business.
+ */
+export function matchesName(name: string, hit: { url: string; title?: string }): boolean {
+  const compact = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!compact || compact.length > 30) return false; // a sentence is not a name
+  let host = '';
+  try { host = new URL(hit.url).hostname.toLowerCase().replace(/^www\./, ''); } catch { return false; }
+  const base = host.replace(/[^a-z0-9]/g, '');
+  if (base.includes(compact)) return true;
+  const words = name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !/^(official|website|site|company|inc|ltd|app|the|online|store|shop)$/.test(w));
+  if (words.some((w) => base.includes(w))) return true;
+  return (hit.title ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(compact);
+}
+
 export function nameFromHost(url: string): string {
   const host = new URL(url).hostname.replace(/^www\./, '');
   // Drop the suffix, including two-part ones like .co.uk / .com.pk.
@@ -116,7 +133,7 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
     try {
       const r = await searchWeb(`${company} official website`, { limit: 6, scrape: false });
       credits += r.credits;
-      const official = r.hits.find((h) => h.url && !NOT_OFFICIAL.test(new URL(h.url).hostname));
+      const official = r.hits.find((h) => h.url && !NOT_OFFICIAL.test(new URL(h.url).hostname) && matchesName(company, h));
       website = official ? normalizeUrl(official.url) : null;
       yield { type: 'tool_result', id: 'resolve', name: 'find_website', summary: website ? `Official site: ${website}` : 'No official site found', credits: r.credits, ok: !!website };
     } catch (e: any) {

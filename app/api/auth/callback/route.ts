@@ -1,6 +1,6 @@
 // GET /api/auth/callback?code&state -> verify state, swap code for Google's ID token, set the session cookie.
 import { NextResponse, type NextRequest } from 'next/server';
-import { isBlocked } from '@/lib/db';
+import { isBlocked, users } from '@/lib/db';
 import { cookieOptions, encodeSession, isAllowed, safeNext, SESSION_COOKIE, SESSION_MAX_AGE } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
   if (claims.aud !== clientId || !issuerOk || !claims.email || !claims.email_verified) return fail('google');
   if (!isAllowed(claims.email)) return fail('denied');
   if (await isBlocked(claims.email)) return fail('blocked');
+  await saveGoogleUser(claims.email, claims.name, claims.picture);
 
   const res = done(safeNext(saved.next));
   res.cookies.set(
@@ -50,4 +51,25 @@ export async function GET(req: NextRequest) {
     cookieOptions(SESSION_MAX_AGE),
   );
   return res;
+}
+
+/**
+ * Keep the user's basic profile. Google has just proved this person owns the email, so a password someone set
+ * through sign-up without proving it (emailVerified false) is dropped: it can't be used to get into their data.
+ * A database outage doesn't block sign-in.
+ */
+async function saveGoogleUser(email: string, name?: string, picture?: string) {
+  const _id = email.toLowerCase();
+  const now = new Date();
+  try {
+    const c = await users();
+    await c.updateOne({ _id, passwordHash: { $exists: true }, emailVerified: { $ne: true }, role: { $ne: 'admin' } }, { $unset: { passwordHash: '' } });
+    await c.updateOne(
+      { _id },
+      { $set: { name, picture, emailVerified: true, lastLoginAt: now, updatedAt: now }, $setOnInsert: { role: 'user', provider: 'google', createdAt: now } },
+      { upsert: true },
+    );
+  } catch (e) {
+    console.error('[auth] saving the Google user failed:', (e as Error).message);
+  }
 }

@@ -1,7 +1,8 @@
 // Abuse limits for every route that spends Olostep credits or LLM tokens (ADR 0015).
 //   1. Body size cap: read before parsing, so a huge body can't exhaust memory.
 //   2. Rate limit per user: requests per minute (spam, scripted loops).
-//   3. One run at a time per user (a lock with a timeout, released when the stream ends).
+//   3. One run at a time per user: a lock with a timeout, released when the stream ends. A new run takes the lock over
+//      and the old run stops at its next event, so a run cut off on the client (tab closed, phone asleep) never blocks the next one.
 //   4. Daily credit quota per user AND a global daily cap across all users (protects the account's credits).
 //      A strategy run's own cap is lowered to what is left today, so a quota can't be overshot by one run.
 // Counters live in MongoDB when MONGODB_URI is set (shared by every server instance), otherwise in memory.
@@ -24,13 +25,16 @@ export interface CounterStore {
   /** Add `by` to a counter and return the new value. The counter expires after ttlSec. */
   incr(key: string, by: number, ttlSec: number): Promise<number>;
   get(key: string): Promise<number>;
-  /** Take a lock unless someone holds an unexpired one. */
-  acquire(key: string, ttlSec: number): Promise<boolean>;
-  release(key: string): Promise<void>;
+  /** Take the lock for `token`, replacing whoever held it. */
+  acquire(key: string, ttlSec: number, token: string): Promise<void>;
+  /** Whether `token` still holds the lock. */
+  holds(key: string, token: string): Promise<boolean>;
+  /** Free the lock, only if `token` still holds it. */
+  release(key: string, token: string): Promise<void>;
 }
 
 export class MemoryStore implements CounterStore {
-  private m = new Map<string, { v: number; exp: number }>();
+  private m = new Map<string, { v: number; exp: number; t?: string }>();
   private live(key: string) { const e = this.m.get(key); if (e && e.exp <= Date.now()) { this.m.delete(key); return undefined; } return e; }
   async incr(key: string, by: number, ttlSec: number) {
     const e = this.live(key) ?? { v: 0, exp: Date.now() + ttlSec * 1000 };
@@ -39,18 +43,15 @@ export class MemoryStore implements CounterStore {
     return e.v;
   }
   async get(key: string) { return this.live(key)?.v ?? 0; }
-  async acquire(key: string, ttlSec: number) {
-    if (this.live(key)) return false;
-    this.m.set(key, { v: 1, exp: Date.now() + ttlSec * 1000 });
-    return true;
-  }
-  async release(key: string) { this.m.delete(key); }
+  async acquire(key: string, ttlSec: number, token: string) { this.m.set(key, { v: 1, exp: Date.now() + ttlSec * 1000, t: token }); }
+  async holds(key: string, token: string) { return this.live(key)?.t === token; }
+  async release(key: string, token: string) { if (this.m.get(key)?.t === token) this.m.delete(key); }
 }
 
 class MongoStore implements CounterStore {
   private indexed: Promise<unknown> | null = null;
   private async col() {
-    const c = (await db()).collection<{ _id: string; v: number; exp: Date }>('limits');
+    const c = (await db()).collection<{ _id: string; v: number; exp: Date; t?: string }>('limits');
     this.indexed ??= c.createIndex({ exp: 1 }, { expireAfterSeconds: 0 }).catch(() => { this.indexed = null; });
     return c;
   }
@@ -63,19 +64,11 @@ class MongoStore implements CounterStore {
     const d = await (await this.col()).findOne({ _id: key });
     return d && d.exp > new Date() ? d.v : 0;
   }
-  async acquire(key: string, ttlSec: number) {
-    const c = await this.col();
-    const now = new Date();
-    try {
-      // Matches only an expired lock (or none, via upsert); a live lock makes the upsert hit the duplicate _id.
-      await c.updateOne({ _id: key, exp: { $lte: now } }, { $set: { v: 1, exp: new Date(now.getTime() + ttlSec * 1000) } }, { upsert: true });
-      return true;
-    } catch (e: any) {
-      if (e?.code === 11000) return false;
-      throw e;
-    }
+  async acquire(key: string, ttlSec: number, token: string) {
+    await (await this.col()).updateOne({ _id: key }, { $set: { v: 1, t: token, exp: new Date(Date.now() + ttlSec * 1000) } }, { upsert: true });
   }
-  async release(key: string) { await (await this.col()).deleteOne({ _id: key }); }
+  async holds(key: string, token: string) { return !!(await (await this.col()).findOne({ _id: key, t: token, exp: { $gt: new Date() } })); }
+  async release(key: string, token: string) { await (await this.col()).deleteOne({ _id: key, t: token }); }
 }
 
 let store: CounterStore | null = null;
@@ -149,6 +142,7 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
 
     let creditsLeft = Infinity;
     let locked = false;
+    const token = crypto.randomUUID();
     if (opts.spends) {
       const [mine, all] = await Promise.all([s.get(`credits:${user}:${day()}`), s.get(`credits:*:${day()}`)]);
       creditsLeft = Math.min(LIMITS.userDailyCredits - mine, LIMITS.globalDailyCredits - all);
@@ -158,18 +152,25 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
           ? 'The app has used its research budget for today. It resets at midnight UTC.'
           : 'You have used your research budget for today. It resets at midnight UTC.', secondsToMidnightUtc());
       }
-      locked = await s.acquire(`lock:${user}`, LIMITS.lockSeconds);
-      if (!locked) return tooMany('You already have a run going. Wait for it to finish, or stop it first.', 15, 409);
+      // A run still holding the lock is one this user left (closed tab, Stop, reload): the new run replaces it.
+      await s.acquire(`lock:${user}`, LIMITS.lockSeconds, token);
+      locked = true;
     }
 
     const track = <T,>(gen: AsyncGenerator<T>): AsyncGenerator<T> => (async function* () {
       let toolCredits = 0;
       let finalCredits: number | null = null;
+      let checked = Date.now();
       try {
         for await (const e of gen) {
           const ev = e as any;
           if (ev?.type === 'tool_result' && Number.isFinite(ev.credits)) toolCredits += ev.credits;
           if (ev?.type === 'final' && Number.isFinite(ev.credits)) finalCredits = ev.credits;
+          // Replaced by a newer run of this user's: stop here (leaving the loop closes `gen`).
+          if (locked && Date.now() - checked > 2000) {
+            checked = Date.now();
+            if (!(await s.holds(`lock:${user}`, token).catch(() => true))) break;
+          }
           yield e;
         }
       } finally {
@@ -182,7 +183,7 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
       }
     })();
 
-    const release = async () => { if (locked) { locked = false; await s.release(`lock:${user}`).catch(() => {}); } };
+    const release = async () => { if (locked) { locked = false; await s.release(`lock:${user}`, token).catch(() => {}); } };
     return { ok: true, body: read.body, creditsLeft, track, release };
   } catch (e: any) {
     // The counter store is down (e.g. MongoDB unreachable): fail closed for spending routes, so an outage can't open the tap.
@@ -190,4 +191,11 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
     console.error('[limits] counter store failed:', e?.message ?? e);
     return tooMany('Usage limits are unavailable right now. Try again in a minute.', 60, 503);
   }
+}
+
+/** Count a sign-in attempt from this IP; true once it is over `max` in 15 minutes. Fails open if the store is down. */
+export async function tooManyAttempts(req: Request, scope: string, max: number): Promise<boolean> {
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'local';
+  const n = await counterStore().incr(`${scope}:${ip}:${Math.floor(Date.now() / 900_000)}`, 1, 900).catch(() => 0);
+  return n > max;
 }

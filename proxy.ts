@@ -1,5 +1,6 @@
 // Gate the app and its APIs behind a signed-in session. The landing page, /login and /api/auth stay public.
-// The admin account sees only /admin; regular users never see /admin; suspended users are signed out.
+// /admin is its own sign-in (email and password): anyone without the admin session sees only that form.
+// The admin account sees only /admin; suspended users are signed out.
 import { NextResponse, type NextRequest } from 'next/server';
 import { cookieOptions, decodeSession, SESSION_COOKIE } from '@/lib/auth';
 import { isBlocked } from '@/lib/db';
@@ -10,6 +11,9 @@ export async function proxy(req: NextRequest) {
   const isApi = path.startsWith('/api/');
   const isAdminPage = path === '/admin' || path.startsWith('/admin/');
 
+  if (isAdminPage && !session?.admin) {
+    return path === '/admin' ? NextResponse.next() : NextResponse.redirect(new URL('/admin', req.url));
+  }
   if (!session) {
     if (isApi) return Response.json({ error: 'Sign in required' }, { status: 401 });
     const login = new URL('/login', req.url);
@@ -19,7 +23,6 @@ export async function proxy(req: NextRequest) {
   if (session.admin && !isAdminPage) {
     return isApi ? Response.json({ error: 'Not available to the admin account' }, { status: 403 }) : NextResponse.redirect(new URL('/admin', req.url));
   }
-  if (!session.admin && isAdminPage) return NextResponse.redirect(new URL('/analyze', req.url));
   if (!session.admin && (await isBlocked(session.email))) {
     const res = isApi ? NextResponse.json({ error: 'Account suspended' }, { status: 403 }) : NextResponse.redirect(new URL('/login?error=blocked', req.url));
     res.cookies.set(SESSION_COOKIE, '', cookieOptions(0));

@@ -30,12 +30,16 @@ export const TOOL_INFO: Record<string, Info> = {
   find_website: { label: 'Finding the official website', actor: 'olostep', endpoint: '/v1/searches', stage: 'site' },
   list_site_urls: { label: 'Mapping the site', actor: 'olostep', endpoint: '/v1/maps', stage: 'site' },
   read_url: { label: 'Reading page', actor: 'olostep', endpoint: '/v1/scrapes', stage: 'site' },
-  profile_product: { label: 'Profiling your product', actor: 'llm', endpoint: 'LLM', stage: 'site' },
+  profile_product: { label: 'Understanding your business', actor: 'llm', endpoint: 'LLM', stage: 'site' },
+  profile_from_description: { label: 'Understanding your business', actor: 'llm', endpoint: 'LLM', stage: 'site' },
+  site_history: { label: 'Looking at how the site changed over time', actor: 'code', endpoint: 'check', stage: 'research' },
   find_competitors: { label: 'Finding your competitors', actor: 'olostep', endpoint: '/v1/answers', stage: 'competitors' },
   research_competitor: { label: 'Researching competitor', actor: 'both', endpoint: '/v1/scrapes', stage: 'research' },
-  mine_complaints: { label: 'Mining customer complaints (Reddit, reviews)', actor: 'both', endpoint: '/v1/searches', stage: 'complaints' },
+  mine_complaints: { label: 'Finding gaps in forums and reviews', actor: 'both', endpoint: '/v1/searches', stage: 'complaints' },
   gap_analysis: { label: 'Analyzing gaps and ranking ideas', actor: 'llm', endpoint: 'LLM', stage: 'gaps' },
   plan_implementation: { label: 'Drafting implementation plans', actor: 'llm', endpoint: 'LLM', stage: 'plans' },
+  forecast_competitors: { label: 'Forecasting what rivals do next', actor: 'llm', endpoint: 'LLM', stage: 'plans' },
+  answer_from_brief: { label: 'Answering from your brief', actor: 'llm', endpoint: 'LLM' },
   news_search: { label: 'Searching recent news', actor: 'olostep', endpoint: '/v1/searches' },
   web_search: { label: 'Searching the web', actor: 'olostep', endpoint: '/v1/searches' },
   extract: { label: 'Extracting fields', actor: 'olostep', endpoint: '/v1/scrapes' },
@@ -50,8 +54,8 @@ const STAGES: { id: StageId; label: string }[] = [
   { id: 'site', label: 'Read your site' },
   { id: 'competitors', label: 'Find your competitors' },
   { id: 'research', label: 'Research each competitor' },
-  { id: 'complaints', label: 'Collect customer complaints' },
-  { id: 'gaps', label: 'Find gaps and rank ideas' },
+  { id: 'complaints', label: 'Find the gaps' },
+  { id: 'gaps', label: 'Rank the ideas' },
   { id: 'plans', label: 'Draft implementation plans' },
 ];
 
@@ -63,6 +67,9 @@ const ACTOR_NAME = { olostep: 'Web', llm: 'Analysis' } as const;
 /** Backend text with vendor and provider names swapped for neutral words, for display. */
 export function publicError(msg: string): string {
   const s = msg
+    // The failover's own report ("No analysis provider available: groq:qwen/…: circuit open | …"): one plain sentence.
+    .replace(/No (?:analysis|LLM) provider available:?[^)\n]*/gi, 'the analysis service is unavailable right now')
+    .replace(/\b(?:groq|anthropic|openai|claude):[\w./-]+(?::\s*circuit open)?/g, 'the analysis service') // failover keys are lowercase provider:model
     .replace(/\. Progress is saved[\s\S]*$/, '')
     .replace(/\s*\((?:llm_extract|Answers)[^)]*\)/g, '')
     .replace(/\b(?:Claude|Groq|OpenAI-compatible LLM|OpenAI|Anthropic)\b(?:\s*\([^)]*\))?/g, 'the analysis service')
@@ -78,7 +85,9 @@ export function publicError(msg: string): string {
 
 export function describeInput(input: any): string {
   if (!input) return '';
-  return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
+  const v = input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? input.description ?? input.company ?? input.name;
+  // Never raw JSON on screen: an input with none of the known fields shows nothing.
+  return typeof v === 'string' ? v : Array.isArray(v) ? v.join(', ') : '';
 }
 
 const target = (input: unknown) => String(describeInput(input)).replace(/https?:\/\/(www\.)?/g, '').replace(/www\./g, '');
@@ -133,7 +142,7 @@ export function deriveRun(steps: Step[], opts: { strategy: boolean; running: boo
 
   const working = calls.filter((c) => c.status === 'working').pop();
   let active: RunView['active'] = working && working.actor !== 'code' ? (isOlostep(working.actor) ? 'olostep' : 'llm') : null;
-  let caption = active ? `${ACTOR_NAME[active]} · ${working!.label} ${working!.target}`.trim() : null;
+  let caption = active ? `${ACTOR_NAME[active]} · ${working!.label}${/^\S+$/.test(working!.target) ? ` ${working!.target}` : ''}` : null;
   // Research/compare agent loop: between tool rounds and during the final write the LLM is working with no call open.
   if (opts.running && !opts.strategy && (opts.llm ?? true) && calls.length > 0 && !working) {
     active = 'llm';

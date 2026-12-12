@@ -5,6 +5,11 @@ export type ChatDoc = { _id: string; email: string; title: string; turns: unknow
 export type UserRole = 'admin' | 'user';
 export type UserDoc = {
   _id: string; // email
+  name?: string;
+  picture?: string;
+  provider?: 'google' | 'password'; // how the account was created
+  emailVerified?: boolean; // true once Google confirmed the address; password sign-ups can't prove it
+  lastLoginAt?: Date;
   notion?: string | null; // sealed tokens (lib/notion)
   passwordHash?: string; // scrypt$salt$hash (email/password accounts)
   role?: UserRole;

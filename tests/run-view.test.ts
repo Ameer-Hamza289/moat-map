@@ -104,15 +104,14 @@ describe('RunView', () => {
     view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
     sources: 9, done: false, collapsed: false, onToggle() {}, ...o,
   });
-  it('logs only the stages that have started, with who ran each call and its result', () => {
+  it('lists only the stages that have started, one plain-English step per call', () => {
     const html = renderToString(createElement(RunView, props()));
-    for (const l of ['Read your site', 'Find your competitors', 'Research each competitor']) expect(html).toContain(l);
-    for (const l of ['Collect customer complaints', 'Find gaps and rank ideas', 'Draft implementation plans']) expect(html).not.toContain(l); // not started yet
-    for (const t of ['>web<', '>ai<', '>read<', '23 of 250 credits', 'role="log"', 'running']) expect(html).toContain(t);
-    expect(html).toContain('role="status"');
-    expect(html).not.toMatch(/aria-label="done"|lucide-check/); // log words, not check marks
+    for (const l of ['Read your site', 'Find your competitors', 'Research each competitor', 'Mapping the site', 'Researching competitor']) expect(html).toContain(l);
+    for (const l of ['Find the gaps', 'Rank the ideas', 'Draft implementation plans']) expect(html).not.toContain(l); // not started yet
+    for (const t of ['23 of 250 credits', 'role="log"', 'role="status"', 'aria-label="Done"', 'aria-label="Working"']) expect(html).toContain(t);
+    expect(html).not.toMatch(/>web<|>ai<|>read</); // no log tags
   });
-  it('log lines keep arrival order and show call timing', () => {
+  it('steps keep arrival order and show their timing', () => {
     const steps: Step[] = [
       { kind: 'tool', id: 'a', name: 'read_url', input: { url: 'https://cal.com' }, summary: 'Read 3 pages', credits: 3, ok: true, at: 2000, doneAt: 4500 },
       { kind: 'text', text: 'Resuming run', at: 5000 },
@@ -122,22 +121,21 @@ describe('RunView', () => {
     expect(v.lines.map((l) => l.type)).toEqual(['stage', 'call', 'note', 'stage', 'call']);
     expect(v.calls[0].ms).toBe(2500);
     const html = renderToString(createElement(RunView, props({ view: v, elapsedMs: 64000 })));
-    for (const t of ['0:02', 'Read 3 pages', '3 cr · 2.5s', '1:01', 'running<!-- --> 3.0s']) expect(html).toContain(t);
+    for (const t of ['Read 3 pages', '3 credits · 2.5s', '3.0s', 'Resuming run', '1:04']) expect(html).toContain(t);
   });
-  it('collapses to one summary line when done', () => {
+  it('folds to one "Worked for" line when done', () => {
     const html = renderToString(createElement(RunView, props({
       running: false, done: true, collapsed: true, finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
     })));
-    expect(html).toContain('41 web calls · 9 analysis steps · 118 credits · 2m 41s');
+    expect(html).toContain('Worked for 2m 41s · 6 steps · 118 credits');
+    expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('Read your site');
-    expect(html).toContain('Show log');
-    expect(html).not.toContain('each one links to its source'); // folded: compact meter, no tall side column
   });
-  it('research run can fold its steps again after reopening them', () => {
+  it('a finished run can be reopened', () => {
     const view = deriveRun([call('a', 'web_search', { query: 'x' }, true)], { strategy: false, running: false });
     const html = renderToString(createElement(RunView, props({ view, running: false, done: true, collapsed: false })));
-    expect(html).toContain('Hide log');
-    expect(html).toContain('>search<');
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain('Searching the web');
   });
 });
 
@@ -164,5 +162,26 @@ describe('no vendor names on screen', () => {
     expect(publicError('Could not read x. Progress is saved (completed: site); resume with {"resume":"abc"}.')).toBe('Could not read x');
     expect(publicError('Plan: read its key pages with Olostep, then Olostep Answers writes a cited report.')).not.toMatch(vendor);
     expect(publicError('Could not read cal.com.')).toBe('Could not read cal.com.');
+    // The failover report from a real run: no provider or model names may reach the screen.
+    const leaked = '0 predictions (skipped: alisketchez: No analysis provider available: groq:qwen/qwen3.8-27b: circuit open | groq:openai/gpt-oss-120b: circuit open | groq:openai/gpt-oss-20b: circuit open)';
+    expect(publicError(leaked)).toBe('0 predictions (skipped: alisketchez: the analysis service is unavailable right now)');
+    expect(publicError('anthropic:claude-x: timeout')).not.toMatch(/anthropic|claude|groq|gpt|qwen/i);
+  });
+});
+
+describe('plain-English steps', () => {
+  it('a description run shows no raw JSON and no doubled caption', () => {
+    const steps: Step[] = [
+      call('profile', 'profile_from_description', { description: 'I sell family art from Lahore' }, true),
+      call('comp', 'find_competitors', { query: 'closest competitors of Family Art (custom artwork)' }),
+    ];
+    const v = deriveRun(steps, { strategy: true, running: true });
+    expect(v.calls[0].label).toBe('Understanding your business');
+    expect(v.calls[0].target).toBe('I sell family art from Lahore');
+    expect(v.caption).toBe('Web · Finding your competitors');
+    expect(deriveRun([call('z', 'mystery', { foo: 1 })], { strategy: false, running: true }).calls[0].target).toBe('');
+    const html = renderToString(createElement(RunView, { view: v, running: true, elapsedMs: 3000, credits: 0, done: false, collapsed: false, onToggle() {} }));
+    expect(html).not.toContain('&quot;description&quot;');
+    expect(html).toContain('Understanding your business');
   });
 });

@@ -1,7 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ArrowRightIcon, SquareIcon } from 'lucide-react';
+import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import { publicError } from './analyze/run-view';
@@ -11,20 +10,10 @@ import { briefOf, buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnK
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
-type Mode = 'strategy' | 'one' | 'compare';
-const PLACEHOLDER: Record<Mode, string> = {
-  strategy: 'Your startup’s website, e.g. cal.com',
-  one: 'Company name or website, e.g. Linear or posthog.com',
-  compare: 'First company, e.g. Linear',
-};
-const ENDPOINT: Record<Mode, string> = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' };
-const MODES: [Mode, string][] = [['strategy', 'Analyze my startup'], ['one', 'Research a company'], ['compare', 'Compare two']];
-const ESTIMATE: Record<Mode, string> = {
-  strategy: 'About 2–4 minutes · ~120 credits',
-  one: 'About 1 minute · up to 100 credits',
-  compare: 'About 2 minutes · up to 200 credits',
-};
-const MAX_Q = 2000; // follow-up length cap, so the question plus its context fits the 4000-char goal
+// New chats are strategy runs; the router on the server tells a site, a name and a description apart.
+// Research and compare remain only so chats saved before the modes were dropped can still Try again.
+const ENDPOINT = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' } as const;
+const MAX_Q = 2000; // message length cap, so a follow-up plus its context fits the 4000-char goal
 
 const mono = 'font-[family-name:var(--font-mono)]';
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
@@ -33,7 +22,7 @@ const muted = 'text-[#0A1F33]/55';
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
 const field = `w-full rounded-lg border ${rule} bg-white px-3 py-2 text-sm outline-none focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/12`;
 const inkBtn = `rounded-xl bg-[#0A1F33] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0A1F33]/90 disabled:opacity-40 ${focus}`;
-const stopBtn = `rounded-xl border ${rule} bg-white px-4 py-2 text-sm font-semibold hover:bg-[#F3F9FE] ${focus} inline-flex items-center gap-2`;
+const roundBtn = `grid size-9 place-items-center rounded-full bg-[#0A1F33] text-white hover:bg-[#0A1F33]/85 disabled:bg-[#0A1F33]/15 ${focus}`;
 const box = `rounded-2xl border ${rule} bg-white shadow-[0_1px_0_rgba(11,58,94,.1),0_12px_32px_-18px_rgba(11,58,94,.35)] transition-shadow focus-within:border-[#1D9BF0] focus-within:shadow-[0_0_0_4px_rgba(29,155,240,.12)]`;
 
 const SAVE_EVERY_MS = 5000; // while a run is going
@@ -41,14 +30,10 @@ const saveable = (turns: Turn[]) => turns.map(({ running, ...t }) => t);
 // A turn saved mid-run whose page was closed: reopen it as stopped, so Try again resumes it.
 const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error) }));
 
-export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup, initialMode }: {
-  hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string; initialMode?: 'strategy' | 'one';
+export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup }: {
+  hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string;
 }) {
-  const router = useRouter();
-  const [company, setCompany] = useState('');
-  const [mode, setMode] = useState<Mode>(initialMode ?? 'strategy');
-  const [companyB, setCompanyB] = useState('');
-  const [q, setQ] = useState(''); // the follow-up being typed
+  const [q, setQ] = useState(''); // the message being typed
   const [turns, setTurns] = useState<Turn[]>(() => reopen(initialTurns));
   const idRef = useRef(chatId); // this chat's id; set on first save for a new chat
   const dirty = useRef(false); // a turn ran since the last save
@@ -94,7 +79,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     const isNew = !idRef.current;
     const id = (idRef.current ??= crypto.randomUUID());
     const first = ts[0];
-    const body = JSON.stringify({ title: (first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text).slice(0, 300), turns: saveable(ts) });
+    const body = JSON.stringify({ title: subjectOf(ts).slice(0, 300), turns: saveable(ts) });
     saving.current = saving.current
       .then(() => fetch(`/api/chats/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body }))
       .then((r) => {
@@ -129,9 +114,9 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // When a turn finishes, put the cursor back in the follow-up box.
+  // When a turn finishes, put the cursor back in the message box.
   useEffect(() => {
-    if (!running && turns.length) qRef.current?.focus();
+    if (!running) qRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [running]);
 
@@ -150,16 +135,16 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     if (el) { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }
   }, [q, turns.length > 0]);
 
-  function send(text: string, b?: string) {
-    const kind: TurnKind = turns.length ? 'followup' : mode;
-    if (!text.trim() || running || (kind === 'compare' && !b?.trim())) return;
+  function send(text: string) {
+    const kind: TurnKind = turns.length ? 'followup' : 'strategy';
+    if (!text.trim() || running) return;
     const t: Turn = {
-      id: crypto.randomUUID(), kind, text: text.trim(), b: kind === 'compare' ? b!.trim() : undefined,
+      id: crypto.randomUUID(), kind, text: text.trim(),
       steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false,
     };
     setTurns((ts) => [...ts, t]);
     dirty.current = true;
-    if (kind === 'followup') setQ('');
+    setQ('');
     stream(t, turns);
   }
 
@@ -170,7 +155,9 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     const old = turns[i];
     // A failed strategy run resumes from its checkpoint: keep the finished steps and credits, drop the unfinished ones.
     const kept = old.resume ? old.steps.filter((s) => s.kind !== 'tool' || s.summary) : [];
-    const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
+    const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0,
+      // A resumed run keeps its clock, so "Worked for" counts the whole run, not just the last attempt.
+      startedAt: Date.now() - (old.resume ? old.elapsedMs : 0), elapsedMs: old.resume ? old.elapsedMs : 0, running: true, collapsed: false };
     patch(id, () => t);
     dirty.current = true;
     stream(t, turns.slice(0, i));
@@ -182,15 +169,16 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       ? ['/api/strategy', { startup: t.text, brief: briefOf(before), goal: buildFollowUpGoal(before, t.text) }]
       : t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
-      : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
+      : [ENDPOINT[t.kind as keyof typeof ENDPOINT], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
     const ac = new AbortController();
     abortRef.current = ac;
     try {
+      // A run of this user's still going on the server (stopped, or cut off by a reload) is replaced by this one (lib/limits.ts).
       const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
       if (!res.ok || !res.body) {
-        // Usage limits (429/409/503) say what to do, such as when the daily budget resets: show that text.
-        const said = [409, 429, 503].includes(res.status) ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+        // Usage limits (429/503) say what to do, such as when the daily budget resets: show that text.
+        const said = [429, 503].includes(res.status) ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
         patch(t.id, (x) => ({ ...x, error: said || httpError(res.status, t.kind) }));
         return;
       }
@@ -298,15 +286,8 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     setTimeout(() => setCopiedId(null), 1500);
   }
 
-  function newAnalysis() {
-    if (running) return;
-    if (idRef.current) return router.push('/analyze'); // a new page (keyed by chat id in the route)
-    setTurns([]); setQ(''); setTab(0); setEmail(null); setEmailError(null);
-  }
 
-  const submitLabel = mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research';
-  const canSubmit = !!company.trim() && (mode !== 'compare' || !!companyB.trim());
-  const input = `w-full bg-transparent px-5 pt-[18px] pb-1.5 text-[18px] outline-none placeholder:text-[#0A1F33]/35`;
+
 
   const outreach = (
     <aside className={`h-fit space-y-3 border-t ${rule} pt-5 lg:sticky lg:top-4`}>
@@ -331,74 +312,57 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     </aside>
   );
 
+  // One message box, as in Claude: on the start screen it opens the chat, below a chat it asks a follow-up.
+  const composer = (
+    <form onSubmit={(ev) => { ev.preventDefault(); send(q); }} className={`${turns.length ? 'sticky bottom-4 z-10 mt-auto' : ''} ${box}`}>
+      <textarea
+        ref={qRef} rows={turns.length ? 1 : 2} value={q} maxLength={MAX_Q} readOnly={running} aria-disabled={running} // not disabled: keeps focus while a turn runs
+        onChange={(ev) => setQ(ev.target.value)}
+        onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); send(q); } }}
+        placeholder={turns.length ? 'Ask a follow-up…' : 'Paste your website, or describe your business in a sentence or two'}
+        aria-label={turns.length ? 'Ask a follow-up' : 'Your website, or a description of your business'} autoFocus
+        className="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-4 pb-1 text-[16px] leading-7 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      />
+      <div className="flex items-center justify-end gap-3 pr-2.5 pb-2.5 pl-5">
+        {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
+        {running ? (
+          <button type="button" onClick={() => abortRef.current?.abort()} aria-label="Stop" title="Stop" className={roundBtn}><SquareIcon className="size-3.5 fill-current" /></button>
+        ) : (
+          <button type="submit" disabled={!q.trim()} aria-label="Send" title="Send" className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
+        )}
+      </div>
+    </form>
+  );
+
   if (!turns.length) return (
-    <section className="space-y-6">
-      <div>
-        <h1 className="mt-5 font-[family-name:var(--font-display)] text-4xl leading-[1.05] font-bold tracking-tight sm:text-[40px]">
-          Competitive strategy, researched for you.
-        </h1>
-        <p className={`mt-2.5 max-w-[560px] ${muted}`}>Give it your startup&apos;s site. The agent plans the research, reads the live web, and turns it into a cited brief.</p>
+    <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
+      <div className="text-center">
+        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Which business should we look at?</h1>
+        <p className={`mx-auto mt-2.5 max-w-[540px] ${muted}`}>Send a website, or tell me what you sell and who buys it. I’ll find your real competitors, read what their customers complain about, and write you a cited brief.</p>
       </div>
-      <div>
-        <form onSubmit={(ev) => { ev.preventDefault(); send(company, companyB); }} className={box}>
-          <input value={company} onChange={(ev) => setCompany(ev.target.value)} maxLength={200} placeholder={PLACEHOLDER[mode]} aria-label={PLACEHOLDER[mode]} autoFocus className={input} />
-          {mode === 'compare' && (
-            <>
-              <div className="flex items-center gap-3 px-5 pt-1">
-                <span className="h-px flex-1 bg-[#0B3A5E]/10" /><span className={`${mono} text-xs ${muted}`}>vs</span><span className="h-px flex-1 bg-[#0B3A5E]/10" />
-              </div>
-              <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} maxLength={200} placeholder="Second company, e.g. Jira" aria-label="Second company" className={input} />
-            </>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 pr-2.5 pb-2.5 pl-3">
-            <div role="group" aria-label="What to do" className="flex flex-wrap gap-0.5">
-              {MODES.map(([m, label]) => (
-                <button
-                  key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
-                  className={`rounded-full px-2.5 py-1.5 text-[13px] ${focus} ${mode === m ? 'bg-[#1D9BF0]/10 font-semibold text-[#0B3A5E]' : `${muted} hover:text-[#0A1F33]`}`}
-                >{label}</button>
-              ))}
-            </div>
-            <button type="submit" disabled={!canSubmit} className={`${inkBtn} inline-flex items-center gap-2`}>{submitLabel}<ArrowRightIcon className="size-4" /></button>
-          </div>
-        </form>
-        <p className={`mt-3 text-xs ${muted}`}>{ESTIMATE[mode]}</p>
-      </div>
+      {composer}
+      <ul className={`flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-[13px] ${muted}`}>
+        {['Software, online shops and local services', 'Rivals from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
+          <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="size-1 rounded-full bg-[#1D9BF0]" />{s}</li>
+        ))}
+      </ul>
     </section>
   );
 
   return (
-    <section className="space-y-8">
+    // Full-height column: the message box sits at the bottom of the screen from the first message on, like Claude.
+    <section className="mx-auto flex min-h-[calc(100dvh-6.5rem)] w-full max-w-[820px] flex-col">
       <h1 className="sr-only">Analysis of {subjectOf(turns)}</h1>
-      <div className="pb-56">{/* room so the sticky composer (up to ~215px) never covers the last turn */}
-      <Thread
-        turns={turns} hasLlm={hasLlm}
-        onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
-        onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={NOTION_ENABLED ? sendToNotion : undefined} notion={notion}
-        tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
-        outreachId={outreachTurn?.id ?? null} outreach={outreach}
-      />
-      </div>
-      <form onSubmit={(ev) => { ev.preventDefault(); send(q); }} className={`sticky bottom-4 z-10 ${box}`}>
-        <textarea
-          ref={qRef} rows={1} value={q} maxLength={MAX_Q} readOnly={running} aria-disabled={running} // not disabled: keeps focus while a turn runs
-          onChange={(ev) => setQ(ev.target.value)}
-          onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); send(q); } }}
-          placeholder={`Ask a follow-up about ${subjectOf(turns)}…`} aria-label="Ask a follow-up"
-          className="block max-h-[168px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-3.5 pb-1 text-[15px] leading-6 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+      <div className="flex-1 pt-6 pb-10">
+        <Thread
+          turns={turns} hasLlm={hasLlm}
+          onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
+          onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={NOTION_ENABLED ? sendToNotion : undefined} notion={notion}
+          tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
+          outreachId={outreachTurn?.id ?? null} outreach={outreach}
         />
-        <div className="flex items-center justify-between gap-2 pt-1 pr-2.5 pb-2.5 pl-3">
-          <button type="button" onClick={newAnalysis} disabled={running} className={`rounded-sm px-2 py-1.5 text-[13px] ${muted} hover:text-[#0A1F33] disabled:opacity-40 disabled:hover:text-[#0A1F33]/55 ${focus}`}>New analysis</button>
-          <span className="flex items-center gap-3">
-            {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
-            {running ? (
-              <button type="button" onClick={() => abortRef.current?.abort()} className={stopBtn}><SquareIcon className="size-3 fill-current" />Stop</button>
-            ) : (
-              <button type="submit" disabled={!q.trim()} className={`${inkBtn} inline-flex items-center gap-2`}>Send<ArrowRightIcon className="size-4" /></button>
-            )}
-          </span>
-        </div>
-      </form>
+      </div>
+      {composer}
     </section>
   );
 }

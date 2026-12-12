@@ -53,12 +53,9 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
   outreachId?: string | null; outreach?: ReactNode; // the outreach panel, beside this turn's report
 }) {
   const views = turns.map((t) => viewOf(t, hasLlm));
-  const credits = turns.reduce((n, t) => n + (costOf(t)?.credits ?? t.credits), 0);
-  const web = turns.reduce((n, t, i) => n + (costOf(t)?.olostepCalls ?? views[i].olostepCalls), 0);
 
   return (
-    <div className="space-y-10">
-      <p className={`${mono} text-xs ${muted}`}>{['Session', count(credits, 'credit', true), count(web, 'web call', true)].join(' · ')}</p>
+    <div className="space-y-12">
       {turns.map((t, i) => {
         const view = views[i];
         const f = t.final;
@@ -70,10 +67,11 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
         const side = t.id === outreachId && outreach;
         return (
           <article key={t.id} id={`turn-${t.id}`} className="scroll-mt-4 space-y-5">
-            <p className={`flex items-center gap-4 text-sm ${muted}`}>
-              <span className={`h-px flex-1 border-t ${rule}`} />
-              <span className="max-w-[70%] text-right break-words whitespace-pre-wrap">{t.kind === 'compare' ? `${t.text} vs ${t.b}` : t.text}</span>
-            </p>
+            <div className="flex justify-end">
+              <p className="max-w-[min(80%,36rem)] rounded-2xl rounded-br-md bg-[#E1F0FB] px-4 py-2.5 text-[15px] leading-6 break-words whitespace-pre-wrap text-[#0A1F33]">
+                {t.kind === 'compare' ? `${t.text} vs ${t.b}` : t.text}
+              </p>
+            </div>
 
             {(t.running || t.steps.length > 0) && (
               <RunView
