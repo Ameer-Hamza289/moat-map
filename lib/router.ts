@@ -5,10 +5,12 @@
 //   followup    a question about the brief already on screen         -> answered from the brief (lib/followup.ts)
 //   chat        small talk, junk, or off-topic                       -> a canned reply, zero credits, zero LLM calls
 // Two layers (ADR 0014): free deterministic rules first, then ONE small worker-model call for the rest.
-// With no LLM key the second layer is a heuristic, so the router never blocks a run.
+// With no LLM key, or when the classifier fails, a conservative heuristic decides: unclear text gets the
+// zero-credit reply, so an outage can't turn junk into a paid run. The router never blocks the app.
 import { z } from 'zod';
 import { getLLM, parseJsonObject, type LLM } from './llm';
 import { looksLikeUrl } from './company';
+import { sanitizeUntrusted } from './guard';
 
 export type Route = 'url' | 'company' | 'description' | 'followup' | 'chat';
 /** What a follow-up needs: the saved brief only, a plan for one idea (LLM only), or fresh web research (credits). */
@@ -122,9 +124,11 @@ export async function routeInput(input: string, ctx: RouteContext = {}): Promise
     }
     if (c.route === 'chat') r.chat = c.chat ?? 'offtopic';
     return noBrief(r, ctx);
-  } catch {
-    // Rate limit, outage or unparseable output: the heuristic keeps the app usable.
-    return noBrief({ ...heuristicRoute(text, ctx), reason: 'classifier unavailable; heuristic' }, ctx);
+  } catch (e: any) {
+    // Rate limit, outage or unparseable output: the conservative heuristic keeps the app usable.
+    const why = String(e?.status ?? e?.name ?? 'error') + (e?.message ? `: ${String(e.message).slice(0, 80)}` : '');
+    const h = heuristicRoute(text, ctx);
+    return noBrief({ ...h, reason: `classifier unavailable (${why}); heuristic: ${h.reason}` }, ctx);
   }
 }
 
@@ -133,17 +137,36 @@ function noBrief(r: Routed, ctx: RouteContext): Routed {
   return r.route === 'followup' && !ctx.hasBrief ? { route: 'chat', by: r.by, reason: `${r.reason} (no brief yet)`, chat: 'no_brief' } : r;
 }
 
-/** No-LLM fallback. Errs toward running the pipeline, as the app did before the router existed. */
+// Words that show the text describes a business ("a scheduling tool for clinics", "we sell abayas").
+const BUSINESS = /\b(startup|product|app|apps|tool|platform|software|saas|service|marketplace|store|shop|brand|business|company|agency|api|plugin|extension|website|subscription|customers?|users?|clients?|we (sell|build|make|help|offer|run|are)|helps?|lets|for (small|busy|local)|for [a-z]{3,}s|that [a-z]{3,}s|ai [a-z]+ (for|that))\b/i;
+// Words that ask for facts newer than any brief.
+const FRESH = /\b(this (week|month|year)|today|yesterday|latest|news|right now|currently|recent(ly)?|just (launched|released|announced)|launch(ed)?|announce(d|ment)?)\b/i;
+// Words that only make sense about a brief ("go deeper on pricing", "which competitor...").
+const ABOUT_BRIEF = /\b(deeper|more detail|elaborate|expand|pricing|price|cheapest|competitors?|rivals?|complaints?|gaps?|ideas?|plans?|roadmap|first|next step|priorit|which one|why)\b/i;
+
+/**
+ * Fallback when there is no LLM, or the classifier call failed (rate limit, outage, bad output).
+ * Conservative: only text with clear signals starts a credit-spending run; anything unclear gets the
+ * zero-credit chat reply, so a classifier outage can't turn junk into a paid run.
+ */
 export function heuristicRoute(text: string, ctx: RouteContext = {}): Routed {
   const words = text.split(/\s+/).filter(Boolean);
+  // Text written to steer the model is never a startup.
+  if (sanitizeUntrusted(text).flags) return { route: 'chat', by: 'heuristic', reason: 'instruction-like text', chat: 'offtopic' };
   if (ctx.hasBrief) {
     const idea = text.match(/\bidea\s*#?\s*(\d{1,2})\b/i)?.[1];
     if (idea && /\bplan|roadmap|implement/i.test(text)) return { route: 'followup', by: 'heuristic', reason: 'plan for an idea', need: 'plan', idea: Number(idea) };
-    return { route: 'followup', by: 'heuristic', reason: 'a brief is on screen', need: 'web' };
+    // Answer from the brief first (free); runFollowUp escalates to web research only if the brief can't answer.
+    if (FRESH.test(text)) return { route: 'followup', by: 'heuristic', reason: 'asks for recent facts', need: 'web' };
+    if (ABOUT_BRIEF.test(text) || /\?\s*$/.test(text)) return { route: 'followup', by: 'heuristic', reason: 'a question with a brief on screen', need: 'brief' };
+  } else if (ABOUT_BRIEF.test(text) && !BUSINESS.test(text) && words.length <= 8) {
+    return { route: 'chat', by: 'heuristic', reason: 'a follow-up with no brief', chat: 'no_brief' };
   }
-  if (words.length <= 3 && !/[?]/.test(text)) return { route: 'company', by: 'heuristic', reason: 'short name' };
-  if (/\?\s*$/.test(text) && !/\b(startup|product|app|tool|platform|company|business|saas|service)\b/i.test(text)) return { route: 'chat', by: 'heuristic', reason: 'a question, not a startup', chat: 'offtopic' };
-  return { route: 'description', by: 'heuristic', reason: 'several words, no URL' };
+  if (BUSINESS.test(text) && words.length >= 3) return { route: 'description', by: 'heuristic', reason: 'describes a business' };
+  // One word, or up to three with a capitalized name in them, and no sentence structure: a company name.
+  const named = words.length === 1 || (words.some((w) => /^[A-Z][a-zA-Z0-9]/.test(w) && w !== 'I') && new Set(words.map((w) => w.toLowerCase())).size === words.length);
+  if (named && words.length <= 3 && !/[?]/.test(text) && !/^(what|how|why|who|where|when|can|is|are|do|does)\b/i.test(text) && !/\b(me|you|my|your|please|joke|hello|test)\b/i.test(text)) return { route: 'company', by: 'heuristic', reason: 'short name' };
+  return { route: 'chat', by: 'heuristic', reason: 'unclear without the classifier', chat: 'help' };
 }
 
 const EXAMPLES = 'For example, paste a site like **cal.com**, or describe your startup in a sentence, like **"a scheduling tool for dental clinics in Pakistan"**.';
