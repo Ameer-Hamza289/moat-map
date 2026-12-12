@@ -7,6 +7,7 @@ export type Turn = {
   steps: Step[]; final: any | null; error: string | null;
   credits: number; startedAt: number; elapsedMs: number; running: boolean; collapsed: boolean;
   stopped?: boolean; // the user pressed Stop
+  resume?: string; // strategy run id to resume from on Try again (finished stages are reused, not re-paid)
 };
 
 export const subjectOf = (turns: Turn[]): string => turns[0]?.text ?? '';

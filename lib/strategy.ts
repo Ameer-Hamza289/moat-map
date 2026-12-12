@@ -171,7 +171,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
   let finished = false;
   try {
     yield { type: 'text', text: resumed
-      ? `Resuming run ${resumed.runId}: reusing ${Object.keys(resumed.stages).join(', ')} from its checkpoint. New run id: ${run.id}.`
+      ? `Picking up where the last attempt stopped: ${Object.keys(resumed.stages).length} finished steps are reused, not re-run.`
       : `Plan: read your site, find ${N_COMPETITORS} competitors, research them and what customers complain about, then write a gap report and implementation plans. Web data: Olostep. Reasoning: ${writer}. Budget: ${run.creditCap} credits. Run id: ${run.id}.` };
 
     // ---- 1. Your startup ----
@@ -309,10 +309,13 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       yield { type: 'tool_call', id: 'gaps', name: 'gap_analysis', input: { check: `${profile.name} vs ${competitors.length} competitors` } };
       mark = run.credits;
       const d0 = degraded.length;
-      raw = await save('gaps', await run.step('gaps', () => llmOr('gap analysis',
+      const got = await run.step('gaps', () => llmOr('gap analysis',
         () => analyzeGaps(llm, profile, research, vc.complaints, sources.length),
-        () => analyzeGaps(null, profile, research, vc.complaints, sources.length))));
+        () => analyzeGaps(null, profile, research, vc.complaints, sources.length)));
       yield* notice(d0);
+      // An empty analysis is a failure, not a result: don't checkpoint it, so a resume re-runs only this step.
+      if (!got.ideas.length && !got.summary) throw new Error('The analysis step could not finish');
+      raw = await save('gaps', got);
     }
     const critic = critiqueAnalysis(raw, new Set(sources.map((s) => s.n)));
     const analysis = critic.a;

@@ -111,7 +111,10 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
   function retry(id: string) {
     const i = turns.findIndex((t) => t.id === id);
     if (i < 0 || running) return;
-    const t: Turn = { ...turns[i], stopped: false, steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
+    const old = turns[i];
+    // A failed strategy run resumes from its checkpoint: keep the finished steps and credits, drop the unfinished ones.
+    const kept = old.resume ? old.steps.filter((s) => s.kind !== 'tool' || s.summary) : [];
+    const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false };
     patch(id, () => t);
     stream(t, turns.slice(0, i));
   }
@@ -119,7 +122,7 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
   async function stream(t: Turn, before: Turn[]) {
     const [url, body] = t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
-      : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? { startup: t.text } : { company: t.text }];
+      : [ENDPOINT[t.kind], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
     const ac = new AbortController();
     abortRef.current = ac;
@@ -166,7 +169,8 @@ export default function ResearchApp({ hasLlm, initialStartup, initialMode }: { h
         patch(id, (t) => ({ ...t, final: e, collapsed: true }));
         break;
       case 'error':
-        patch(id, (t) => ({ ...t, error: publicError(e.message) })); // drops vendor names and the API resume hint (Try again starts fresh)
+        // publicError drops vendor names and the API resume hint; Try again resumes a strategy run from its checkpoint.
+        patch(id, (t) => ({ ...t, error: publicError(e.message), resume: (e as any).runId }));
         break;
     }
   }
