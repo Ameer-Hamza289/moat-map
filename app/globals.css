@@ -40,3 +40,8 @@ button.link { background:none; border:none; color:var(--accent); padding:0; marg
 .tab.on { background:var(--accent); color:#fff; border-color:var(--accent); }
 .tabs { margin-top:12px; }
 .vs { align-self:center; color:var(--muted); }
+.grid.single { grid-template-columns: 1fr; }
+.actions { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+button.small { font-size:12px; padding:4px 10px; }
+.result h3 { margin-top: 28px; }
+.result td, .result th { vertical-align: top; font-size: 14px; }
