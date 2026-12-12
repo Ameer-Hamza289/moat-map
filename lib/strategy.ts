@@ -345,7 +345,8 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       ideas: analysis.ideas.map((i) => i.title),
     };
     const changes = prev ? diffSnapshots(prev, snap) : [];
-    if (track) await saveSnapshot(host, snap).catch(() => {});
+    // A run with an empty profile found competitors blind; don't let later runs reuse them.
+    if (track && profile.category) await saveSnapshot(host, snap).catch(() => {});
 
     const cost = run.report();
     const quality: Quality = {
@@ -400,8 +401,8 @@ async function profileProduct(llm: LLM | null, website: string, docs: { n: numbe
   if (llm && worker) {
     const budget = Math.floor(worker.contextChars * 0.8);
     const per = Math.floor(budget / docs.length);
-    const j = await askJson(worker, `You profile a software product from its own website. Return JSON:
-{"name": string, "one_liner": string, "category": string (e.g. "product analytics", "scheduling software"), "audience": string, "key_features": string[] (max 10), "pricing": string (plans and prices, or "not public"), "differentiators": string[] (max 5)}
+    const j = await askJson(worker, `You profile a business (software, online shop, or service) from its own website. Return JSON:
+{"name": string, "one_liner": string, "category": string (e.g. "product analytics", "scheduling software", "online abaya store"), "audience": string (who buys it, and the country if it sells locally), "key_features": string[] (max 10), "pricing": string (plans and prices, or "not public"), "differentiators": string[] (max 5)}
 Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d.key} page`, clip(d.md, per))).join('\n\n'));
     const v = validate('profile', ProfileSchema, j);
     return { ...empty, ...v, name: v.name || fallbackName, sources: docs.map((d) => d.n) };
@@ -420,6 +421,19 @@ Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d
 
 // ---------- 2. Competitor discovery ----------
 
+// News, directories, marketplaces and review sites are never a rival, whatever the search returns.
+const NOT_RIVAL = /(^|\.)(mirror|bbc|cnn|nytimes|theguardian|independent|dailymail|reuters|dawn|tribune|thecompanycheck|opencorporates|dnb|yelp|trustpilot|amazon|ebay|daraz|etsy|aliexpress|pinterest|quora|wikipedia)\./i;
+const GENERIC = new Set(['online', 'store', 'shop', 'software', 'platform', 'service', 'services', 'company', 'brand', 'tool', 'tools', 'product', 'products', 'based', 'with']);
+/** A search hit counts as a rival only if it isn't a news/directory site and its title or snippet names the category. */
+export function isLikelyRival(h: { url: string; title?: string; description?: string }, category: string): boolean {
+  let host = '';
+  try { host = new URL(h.url).hostname.replace(/^www\./, ''); } catch { return false; }
+  if (NOT_RIVAL.test(host)) return false;
+  const words = category.toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !GENERIC.has(w)) ?? [];
+  const text = `${h.title ?? ''} ${h.description ?? ''} ${host}`.toLowerCase();
+  return words.length > 0 && words.some((w) => text.includes(w.replace(/s$/, '')));
+}
+
 async function discoverCompetitors(me: Profile, website: string, host: string, n: number): Promise<{ list: Competitor[]; sources: string[] }> {
   if (MOCK) return { list: [{ name: 'Mock Rival', website: 'https://example.com' }], sources: [] };
   const list: Competitor[] = [];
@@ -435,7 +449,7 @@ async function discoverCompetitors(me: Profile, website: string, host: string, n
 
   // Olostep Answers: web-grounded list with sources.
   try {
-    const task = `Who are the ${n + 2} closest direct competitors of ${me.name} (${website}), a ${me.category || 'software product'} for ${me.audience || 'businesses'}? Only real companies that sell a similar product, each with its official website domain.`;
+    const task = `Who are the ${n + 2} closest direct competitors of ${me.name} (${website})${me.category ? `, a ${me.category}` : ''}${me.audience ? ` for ${me.audience}` : ''}${me.one_liner ? ` (${me.one_liner})` : ''}? Only real companies that sell a similar product in the same market (the same country if it sells locally), each with its official website domain. No news sites, directories or marketplaces.`;
     const r = await olo<any>('/answers', { task, json_format: { competitors: 'Name (domain.com) - one-line reason; Name (domain.com) - one-line reason' } });
     const j = parseJsonContent(r?.result?.json_content) as any;
     const raw = typeof j === 'string' ? j : Array.isArray(j?.competitors) ? j.competitors.map((c: any) => (typeof c === 'string' ? c : `${c.name} (${c.website ?? c.domain}) - ${c.reason ?? ''}`)).join('; ') : String(j?.competitors ?? '');
@@ -443,11 +457,12 @@ async function discoverCompetitors(me: Profile, website: string, host: string, n
     ((r?.result?.sources ?? []) as any[]).map((s) => (typeof s === 'string' ? s : s?.url)).filter(Boolean).slice(0, 4).forEach((u: string) => sources.push(u));
   } catch {}
 
-  // Fallback: an "alternatives" search, keeping vendor sites (not listicles) from the results.
-  if (list.length < 2) {
+  // Fallback: a search on the category, keeping only results that look like a seller in that category.
+  // Without a category we can't judge relevance, so we return fewer rivals rather than wrong ones.
+  if (list.length < 2 && me.category) {
     try {
-      const r = await searchWeb(`${me.name} alternatives competitors`, { limit: 10, scrape: false });
-      for (const h of r.hits) if (h.url && !/alternative|vs|best|top|compare|review/i.test(h.url)) push(nameFromHost(h.url), h.url);
+      const r = await searchWeb(`${me.category} ${me.audience} like ${me.name}`.trim(), { limit: 10, scrape: false });
+      for (const h of r.hits) if (h.url && !/alternative|vs|best|top|compare|review/i.test(h.url) && isLikelyRival(h, me.category)) push(nameFromHost(h.url), h.url);
     } catch {}
   }
   return { list: list.slice(0, n), sources };
