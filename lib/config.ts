@@ -2,8 +2,11 @@
 //  EDIT THIS FILE FIRST at kickoff: it is the problem-specific part.
 // ============================================================
 
-export const APP_NAME = 'Company Research Agent';
-export const APP_TAGLINE = 'Type a company name or URL. Olostep reads its site and the news, you get a cited prospect report and a personalized outreach email.';
+export const APP_NAME = 'Startup Strategy Agent';
+export const APP_TAGLINE = 'Give it your startup’s URL. It finds your competitors, studies them and what customers complain about, and hands back a cited gap report, ranked ideas and implementation plans. All web research by Olostep.';
+
+// One-click demo startups for the strategy agent.
+export const EXAMPLE_STARTUPS = ['cal.com', 'posthog.com', 'plausible.io'];
 
 // One-click demo companies (name or URL).
 export const EXAMPLE_COMPANIES = ['Linear', 'https://posthog.com', 'Cal.com'];

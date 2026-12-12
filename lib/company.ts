@@ -34,18 +34,18 @@ const SIGNALS_SCHEMA = {
 export type CompanyMeta = { company: string; website: string | null };
 
 // Hosts that are never "the company's own site".
-const NOT_OFFICIAL = /(^|\.)(linkedin|wikipedia|crunchbase|twitter|x|facebook|instagram|youtube|github|medium|reddit|glassdoor|bloomberg|forbes|techcrunch|g2|capterra|pitchbook|zoominfo|tracxn|cbinsights|apple|play\.google|indeed|ycombinator)\./i;
+export const NOT_OFFICIAL = /(^|\.)(linkedin|wikipedia|crunchbase|twitter|x|facebook|instagram|youtube|github|medium|reddit|glassdoor|bloomberg|forbes|techcrunch|g2|capterra|pitchbook|zoominfo|tracxn|cbinsights|apple|play\.google|indeed|ycombinator)\./i;
 
 // Pages worth reading, in priority order.
-const PAGE_PATTERNS: { key: string; re: RegExp }[] = [
+export const PAGE_PATTERNS: { key: string; re: RegExp }[] = [
   { key: 'pricing', re: /\/(pricing|plans|price)(\/|$|\?)/i },
   { key: 'about', re: /\/(about|about-us|company|team|leadership|our-story|who-we-are)(\/|$|\?)/i },
   { key: 'product', re: /\/(product|products|features|platform|solutions)(\/|$|\?)/i },
   { key: 'customers', re: /\/(customers|case-studies|customer-stories)(\/|$|\?)/i },
 ];
 // Locale copies and doc/blog sections are never the canonical pricing or about page.
-const SKIP_PATH = /^\/(de|fr|es|ja|pt|it|ko|zh|nl)(-[a-z]{2})?\/|^\/(handbook|blog|docs|doc|changelog|careers|jobs|legal|tutorials|help|support|community|templates|integrations)\//i;
-const depth = (u: string) => new URL(u).pathname.split('/').filter(Boolean).length;
+export const SKIP_PATH = /^\/(de|fr|es|ja|pt|it|ko|zh|nl)(-[a-z]{2})?\/|^\/(handbook|blog|docs|doc|changelog|careers|jobs|legal|tutorials|help|support|community|templates|integrations)\//i;
+export const depth = (u: string) => new URL(u).pathname.split('/').filter(Boolean).length;
 const EXTRA_PAGES = Number(process.env.COMPANY_EXTRA_PAGES ?? 3);
 
 // Finished reports, reused for an hour by the compare view (in memory, per server process).
@@ -62,19 +62,19 @@ function remember(input: string, meta: CompanyMeta, text: string, sources: strin
 export function looksLikeUrl(s: string): boolean {
   return /^https?:\/\//i.test(s.trim()) || /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(s.trim());
 }
-function normalizeUrl(s: string): string {
+export function normalizeUrl(s: string): string {
   const u = new URL(/^https?:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`);
   return `${u.protocol}//${u.host}`;
 }
-function nameFromHost(url: string): string {
+export function nameFromHost(url: string): string {
   const host = new URL(url).hostname.replace(/^www\./, '');
   const base = host.split('.').slice(0, -1).join('.') || host;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
-const clip = (s: string | undefined, n: number) => (s ?? '').replace(/\n{3,}/g, '\n\n').slice(0, n);
+export const clip = (s: string | undefined, n: number) => (s ?? '').replace(/\n{3,}/g, '\n\n').slice(0, n);
 
 /** Strip what an LLM doesn't need from scraped markdown: images, link URLs, nav-only lines. Saves a lot of tokens. */
-function tidy(md: string): string {
+export function tidy(md: string): string {
   return md
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '') // images
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // [text](url) -> text
@@ -344,4 +344,18 @@ function signalsText(h: HiringSignals): string {
 function hiringSection(h: HiringSignals | null, src?: Source): string {
   if (!h || !src || !hasSignals(h)) return `## Hiring signals\n_No open roles found on a careers page._`;
   return `## Hiring signals\n${signalsText(h).split('\n').map((l) => `- ${l} [${src.n}]`).join('\n')}`;
+}
+
+/** Pick the best same-site page for each pattern key (shortest, shallowest path; no locale or docs copies). */
+export function pickPages(website: string, urls: string[], keys: string[]): { key: string; url: string }[] {
+  const host = new URL(website).hostname.replace(/^www\./, '');
+  const same = urls.filter((u) => { try { return new URL(u).hostname.replace(/^www\./, '') === host; } catch { return false; } });
+  const out: { key: string; url: string }[] = [];
+  for (const p of PAGE_PATTERNS.filter((p) => keys.includes(p.key))) {
+    const hit = same
+      .filter((u) => p.re.test(new URL(u).pathname + '/') && !SKIP_PATH.test(new URL(u).pathname))
+      .sort((a, b) => depth(a) - depth(b) || a.length - b.length)[0];
+    if (hit && !out.some((x) => x.url === hit)) out.push({ key: p.key, url: hit });
+  }
+  return out;
 }

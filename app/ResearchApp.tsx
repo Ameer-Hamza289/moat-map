@@ -23,16 +23,29 @@ const TOOL_LABEL: Record<string, string> = {
   hiring_signals: 'Extracting hiring signals (Olostep llm_extract)',
   critic: 'Checking every claim has a source',
   compare: 'Writing the side-by-side comparison',
+  profile_product: 'Profiling your product',
+  find_competitors: 'Finding your competitors (Olostep Answers)',
+  research_competitor: 'Researching competitor',
+  mine_complaints: 'Mining customer complaints (Reddit, reviews)',
+  gap_analysis: 'Analyzing gaps and ranking ideas',
+  plan_implementation: 'Drafting implementation plans',
 };
+type Mode = 'strategy' | 'one' | 'compare';
+const PLACEHOLDER: Record<Mode, string> = {
+  strategy: 'Your startup’s website, e.g. cal.com',
+  one: 'Company name or website, e.g. Linear or posthog.com',
+  compare: 'First company, e.g. Linear',
+};
+const ENDPOINT: Record<Mode, string> = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' };
 
 function describeInput(input: any): string {
   if (!input) return '';
   return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
 }
 
-export default function ResearchApp({ examples, compareExamples, writer }: { examples: string[]; compareExamples: [string, string][]; writer: string }) {
+export default function ResearchApp({ examples, compareExamples, strategyExamples, writer }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string }) {
   const [company, setCompany] = useState('');
-  const [mode, setMode] = useState<'one' | 'compare'>('one');
+  const [mode, setMode] = useState<Mode>('strategy');
   const [companyB, setCompanyB] = useState('');
   const [tab, setTab] = useState(0); // compare mode: 0 = comparison, 1 = A, 2 = B
   const [steps, setSteps] = useState<Step[]>([]);
@@ -57,10 +70,10 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      const res = await fetch(compare ? '/api/compare' : '/api/research', {
+      const res = await fetch(ENDPOINT[mode], {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(compare ? { a: c, b } : { company: c }),
+        body: JSON.stringify(mode === 'compare' ? { a: c, b } : mode === 'strategy' ? { startup: c } : { company: c }),
         signal: ac.signal,
       });
       if (!res.ok || !res.body) throw new Error(`Request failed: ${res.status} ${await res.text()}`);
@@ -129,10 +142,23 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
   }
 
   const visibleSteps = steps.filter((s) => showThinking || s.kind !== 'thinking');
+  const isStrategy = !!final && 'strategy' in final;
+
+  function download() {
+    if (!final) return;
+    const name = (current?.company ?? company).replace(/^https?:\/\//, '').replace(/[^a-z0-9.-]+/gi, '-');
+    const blob = new Blob([current?.text ?? final.text], { type: 'text/markdown' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${isStrategy ? 'strategy-brief' : 'report'}-${name}.md`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
 
   return (
     <section>
       <div className="modes">
+        <button className={mode === 'strategy' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('strategy')}>Analyze my startup</button>
         <button className={mode === 'one' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('one')}>Research a company</button>
         <button className={mode === 'compare' ? 'tab on' : 'tab'} disabled={running} onClick={() => setMode('compare')}>Compare two</button>
       </div>
@@ -140,17 +166,21 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
         <input
           value={company}
           onChange={(ev) => setCompany(ev.target.value)}
-          placeholder="Company name or website, e.g. Linear or posthog.com"
+          placeholder={PLACEHOLDER[mode]}
           autoFocus
         />
         {mode === 'compare' && <span className="vs">vs</span>}
         {mode === 'compare' && <input value={companyB} onChange={(ev) => setCompanyB(ev.target.value)} placeholder="Second company, e.g. Jira" />}
-        <button type="submit" disabled={running || !company.trim() || (mode === 'compare' && !companyB.trim())}>{running ? 'Researching…' : mode === 'compare' ? 'Compare' : 'Research'}</button>
+        <button type="submit" disabled={running || !company.trim() || (mode === 'compare' && !companyB.trim())}>{running ? 'Working…' : mode === 'compare' ? 'Compare' : mode === 'strategy' ? 'Analyze' : 'Research'}</button>
         {running && <button type="button" className="ghost" onClick={() => abortRef.current?.abort()}>Stop</button>}
       </form>
       <div className="row">
         <div className="examples">
-          {mode === 'one'
+          {mode === 'strategy'
+            ? strategyExamples.map((ex) => (
+                <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
+              ))
+            : mode === 'one'
             ? examples.map((ex) => (
                 <button key={ex} className="chip" disabled={running} onClick={() => run(ex)}>{ex}</button>
               ))
@@ -159,7 +189,10 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
               ))}
         </div>
       </div>
-      <p className="muted small">Writer: {writer} · Olostep credits this run: <b>{credits}</b></p>
+      {mode === 'strategy' && !final && !running && (
+        <p className="muted small">The agent reads your site, finds your competitors on its own, researches their pricing, launches and what customers complain about, then writes a cited gap report, ranked ideas and implementation plans. Takes 2-4 minutes and about 120 Olostep credits.</p>
+      )}
+      <p className="muted small">Reasoning: {writer} · Olostep credits this run: <b>{credits}</b></p>
 
       {steps.length > 0 && (
         <>
@@ -191,8 +224,12 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
       {error && <div className="error">{error}</div>}
 
       {final && (
-        <div className="grid">
+        <div className={isStrategy ? 'grid single' : 'grid'}>
           <article className="result">
+            <div className="actions">
+              <button className="ghost small" onClick={download}>Download .md</button>
+              <button className="ghost small" onClick={() => navigator.clipboard.writeText(current?.text ?? final.text)}>Copy</button>
+            </div>
             {final.reports && (
               <div className="tabs">
                 {['Comparison', ...final.reports.map((r) => r.company)].map((t, i) => (
@@ -204,7 +241,7 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
             <p className="muted small">{final.steps} steps · {final.credits} Olostep credits · {final.sources.length} sources</p>
           </article>
 
-          <aside className="outreach">
+          {!isStrategy && <aside className="outreach">
             <h3>Personalized outreach</h3>
             <p className="muted small">{current ? <>Written only from the cited report on <b>{current.company}</b>.</> : 'Pick a company tab to write an email to it.'}</p>
             <label>Your name<input value={sender.name} onChange={(e) => setSender({ ...sender, name: e.target.value })} placeholder="Hamza" /></label>
@@ -223,7 +260,7 @@ export default function ResearchApp({ examples, compareExamples, writer }: { exa
                 </div>
               </div>
             )}
-          </aside>
+          </aside>}
         </div>
       )}
     </section>
