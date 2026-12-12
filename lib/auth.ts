@@ -1,10 +1,10 @@
 // Google-only sign-in. Stateless: the session is an HMAC-signed cookie, no database.
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 
 export const SESSION_COOKIE = 'session';
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 days, in seconds
-export type Session = { email: string; name?: string; picture?: string; exp: number };
+export type Session = { email: string; name?: string; picture?: string; admin?: boolean; exp: number };
 
 function secret() {
   const s = process.env.AUTH_SECRET;
@@ -40,6 +40,15 @@ export async function getSession() {
 export function isAllowed(email: string) {
   const list = process.env.AUTH_ALLOWED_EMAILS?.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
   return !list?.length || list.includes(email.toLowerCase());
+}
+
+/** The one admin account: ADMIN_EMAIL + ADMIN_PASSWORD in .env.local. Unset = admin sign-in is off. */
+export function isAdminLogin(email: string, password: string) {
+  const want = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const pass = process.env.ADMIN_PASSWORD;
+  if (!want || !pass) return false;
+  const h = (v: string) => createHash('sha256').update(v).digest(); // equal lengths for timingSafeEqual
+  return timingSafeEqual(h(email.trim().toLowerCase()), h(want)) && timingSafeEqual(h(password), h(pass));
 }
 
 /** Only same-site paths, so ?next= can't bounce users to another site. */
