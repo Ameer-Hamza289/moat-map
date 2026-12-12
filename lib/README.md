@@ -27,6 +27,8 @@ All routes run on the Node runtime. Streaming routes set `maxDuration = 300`.
 | 5 | **Gap analyst**: feature gaps, switching and pricing opportunities, and 5–7 ideas rated impact/effort/confidence (1–5) | none | main model, JSON |
 | 6 | **Critic** (code): removes citation ids that don't exist, then drops any gap, opportunity or idea left without evidence. Ideas are ranked by `impact × confidence ÷ effort`. | none | none |
 | 7 | **Implementation planner** for the top `STRATEGY_PLANS` ideas: goal, phases with steps and durations, bottlenecks → solutions, metrics, first week | none | main model, JSON |
+| 3b | **Time machine** (`timemachine.ts`), alongside step 4: Wayback CDX index → up to 5 archived versions each of every competitor's home and pricing page, plus sitemaps a year apart; prices, plans, headline and terms read in code into a dated timeline | `scrapes` on `web.archive.org` (markdown + html) | none |
+| 7b | **Forecaster + backtest**: up to 3 cited predictions per competitor; the same forecaster from a cutoff 12 months ago, judged in code against later versions (Brier score); open calls kept in a hash-chained ledger | none | main model; judge model |
 | 8 | **Watcher**: save a snapshot to `.data/strategy/<host>.json` and diff it against the last one. Reports price-point changes, launches with new source URLs, and new complaint themes. | none | none |
 
 Every page Olostep reads becomes a numbered source. The LLM may only cite those numbers, and `renderReport()` builds the markdown from the structured JSON, so the format is stable.

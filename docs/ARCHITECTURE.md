@@ -278,6 +278,7 @@ How the eval is set up:
 | [0010](adr/0010-prompt-injection-defense.md) | Prompt-injection defense: fence, policy, filter, measured by an eval probe |
 | [0011](adr/0011-stage-checkpoints-and-resume.md) | Stage checkpoints, traces saved on failure, and resume by run id |
 | [0012](adr/0012-verified-voice-of-the-customer.md) | Verified voice of the customer: verbatim quotes checked in code, fixed themes, pain matrix |
+| [0013](adr/0013-competitor-time-machine-and-backtested-forecasts.md) | Competitor time machine: Wayback history read through Olostep, forecasts, point-in-time backtest, hash-chained ledger |
 
 ## 11. Known limits and next steps
 

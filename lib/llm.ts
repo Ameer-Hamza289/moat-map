@@ -185,7 +185,7 @@ class FailoverLLM implements LLM {
         if (!isUnavailable(e)) throw e;
         // A 429 is that model's quota: try the provider's other models. Anything else: the provider is down.
         downUntil.set(Number(e?.status) === 429 ? key : llm.provider, Date.now() + CIRCUIT_MS);
-        causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 120)}`);
+        causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 400)}`);
       }
     }
     throw new LLMUnavailableError(causes);

@@ -27,6 +27,7 @@ export function sectionsFor(s: StrategyFinal['strategy'], sourceCount: number): 
     [a.ideas.length, 'ideas', 'Ideas'],
     [a.feature_gaps.length + a.switching_opportunities.length + a.pricing_opportunities.length, 'market', 'Market'],
     [s.competitors.length, 'competitors', 'Competitors'],
+    [s.timemachine?.histories.some(h => h.pages.length), 'timemachine', 'Time machine'],
     [s.changes.length, 'changes', 'Changes'],
     [sourceCount > 0, 'sources', 'Sources'],
   ].filter(r => r[0]).map(r => ({ id: r[1] as string, label: r[2] as string }));

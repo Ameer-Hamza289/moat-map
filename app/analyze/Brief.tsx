@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useReducedMotion } from 'motion/react';
 import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
 import type { CompetitorIntel, Idea, Plan, StrategyFinal } from '@/lib/strategy';
+import type { CompetitorHistory, Prediction, TimeMachine as TM } from '@/lib/timemachine';
 import { Bar, Reveal } from '../(site)/motion';
 import { planFor, rankIdeas, sectionsFor, sourceFor } from './brief-data';
 
@@ -15,7 +16,7 @@ const muted = 'text-[#0A1F33]/60';
 
 const TITLES: Record<string, string> = {
   summary: 'Summary', ideas: 'Ranked ideas', market: 'Where the market is open',
-  competitors: 'Competitors', changes: 'Since last run', sources: 'Sources',
+  competitors: 'Competitors', timemachine: 'Time machine', changes: 'Since last run', sources: 'Sources',
 };
 
 // Which source the reader is pointing at, so its row in Sources lights up.
@@ -191,6 +192,114 @@ function Competitors({ list }: { list: CompetitorIntel[] }) {
   );
 }
 
+/** One competitor's archived versions on a slider: scrub through time and see what the site said then. */
+function History({ h }: { h: CompetitorHistory }) {
+  // One stop per archive date; the pricing and home versions of that date are shown together.
+  const dates = [...new Set(h.pages.map((p) => p.at))].sort();
+  const [i, setI] = useState(dates.length - 1);
+  const at = dates[Math.min(i, dates.length - 1)];
+  const latest = (k: 'home' | 'pricing') => h.pages.filter((p) => p.kind === k && p.at <= at).at(-1);
+  const home = latest('home'), pricing = latest('pricing');
+  const id = `tm-${h.competitor.replace(/\W+/g, '-')}`;
+  return (
+    <div className={`border-b ${rule} py-6`}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className={`${display} text-xl font-semibold`}>{h.competitor}</h3>
+        <span className={`${mono} text-xs ${muted}`}>{dates.length} archived dates · {dates[0]?.slice(0, 7)} to {dates.at(-1)?.slice(0, 7)}</span>
+      </div>
+      {dates.length > 1 && (
+        <div className="mt-3">
+          <label htmlFor={id} className="sr-only">Archive date for {h.competitor}</label>
+          <input id={id} type="range" min={0} max={dates.length - 1} value={Math.min(i, dates.length - 1)} onChange={(e) => setI(Number(e.target.value))} className="w-full accent-[#1D9BF0]" aria-valuetext={at} />
+          <div className={`${mono} flex justify-between text-[10px] ${muted}`}>{dates.map((d) => <span key={d}>{d.slice(0, 7)}</span>)}</div>
+        </div>
+      )}
+      <div className="mt-3 rounded-md bg-[#BFE3FA]/25 p-4 text-[15px]" aria-live="polite">
+        <p className={`${mono} text-xs text-[#0B6DB7]`}>As of {at}</p>
+        {home && <p className={`${display} mt-1 text-lg font-semibold`}>“{home.headline || 'no headline'}”<Cites ns={home.n ? [home.n] : []} /></p>}
+        {pricing && (
+          <p className="mt-2">
+            <span className={`${mono} text-[11px] text-[#0A1F33]/45`}>Pricing </span>
+            {pricing.prices.length ? pricing.prices.join(' · ') : 'no prices shown'}{pricing.free && <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-xs ring-1 ring-[#1D9BF0]/30">free plan</span>}
+            {pricing.plans.length > 0 && <span className={muted}> · {pricing.plans.join(', ')}</span>}<Cites ns={pricing.n ? [pricing.n] : []} />
+          </p>
+        )}
+        {(home?.terms.length ?? 0) > 0 && <p className={`mt-2 text-sm ${muted}`}>Talks about: {[...new Set([...(home?.terms ?? []), ...(pricing?.terms ?? [])])].join(', ')}</p>}
+      </div>
+      {h.events.length > 0 && (
+        <ol className="mt-4 space-y-1.5 text-[15px]">
+          {h.events.map((e, k) => (
+            <li key={k} className={`flex gap-3 ${e.at > at ? 'opacity-40' : ''}`}>
+              <span className={`${mono} w-20 shrink-0 text-xs leading-6 ${muted}`} title={e.since ? `Between ${e.since} and ${e.at}` : undefined}>{e.since && Date.parse(e.at) - Date.parse(e.since) > 90 * 86400000 ? `${e.since.slice(0, 7)}–${e.at.slice(0, 7)}` : e.at}</span>
+              <span className="min-w-0 break-words">{e.what}<Cites ns={e.n ? [e.n] : []} /></span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function PredictionRow({ p, outcome }: { p: Prediction; outcome?: boolean }) {
+  const tone = p.status === 'hit' ? 'bg-[#1D9BF0] text-white' : p.status === 'miss' ? 'bg-[#B4431F]/15 text-[#B4431F]' : 'bg-[#0A1F33]/8 text-[#0A1F33]/60';
+  return (
+    <li className={`border-b ${rule} py-3 text-[15px]`}>
+      <Reveal className="grid gap-1 sm:grid-cols-[minmax(0,1fr)_120px] sm:gap-4">
+        <div className="min-w-0">
+          <p><span className="font-semibold">{p.competitor}</span>: {p.claim}<Cites ns={p.evidence} /></p>
+          {p.signals.length > 0 && <p className={`mt-0.5 text-sm ${muted}`}>Signals: {p.signals.join('; ')}</p>}
+          {outcome && p.resolution && <p className={`mt-0.5 text-sm ${muted}`}>{p.resolution}</p>}
+        </div>
+        <div className={`${mono} text-xs`}>
+          <p>by {p.by}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <span className="block h-1.5 w-16 overflow-hidden rounded-full bg-[#BFE3FA]/60"><Bar value={p.probability} className="bg-[#1D9BF0]" /></span>
+            <span>{Math.round(p.probability * 100)}%</span>
+          </div>
+          {outcome && <span className={`mt-1 inline-block rounded px-1.5 py-0.5 ${tone}`}>{p.status === 'open' ? 'unclear' : p.status}</span>}
+        </div>
+      </Reveal>
+    </li>
+  );
+}
+
+function TimeMachine({ tm }: { tm: TM }) {
+  const b = tm.backtest;
+  const judged = b ? b.hits + b.misses : 0;
+  return (
+    <div className="mt-2">
+      <p className={`mt-2 text-[15px] ${muted}`}>Each rival&apos;s homepage and pricing page over time, read from the Wayback Machine through Olostep. Drag the slider to see what they said and charged on that date.</p>
+      {tm.histories.filter((h) => h.pages.length).map((h) => <History key={h.competitor} h={h} />)}
+      {tm.forecast.length > 0 && (
+        <div className="mt-8">
+          <h3 className={`${display} text-xl font-semibold`}>What they will likely do next</h3>
+          <ul className="mt-2">{tm.forecast.map((p) => <PredictionRow key={p.id} p={p} />)}</ul>
+        </div>
+      )}
+      {b && (
+        <div className="mt-8">
+          <h3 className={`${display} text-xl font-semibold`}>Backtest: would this have worked a year ago?</h3>
+          <p className="mt-2 text-[15px]">
+            Given only pages archived up to <strong>{b.cutoff}</strong>, the agent made {b.predictions.length} calls. A separate judge model checked them against what the sites showed by {b.horizon}:
+          </p>
+          <p className={`${display} mt-3 text-3xl font-semibold`}>
+            {b.hits} of {judged || b.predictions.length} judged calls hit
+            {b.brier != null && <span className={`${mono} ml-3 align-middle text-sm font-normal ${muted}`}>Brier {b.brier} over {judged} scored vs {b.baselineBrier} for coin-flip guessing{judged < 5 ? ' (too few to judge)' : ''}</span>}
+          </p>
+          <ul className="mt-2">{b.predictions.map((p) => <PredictionRow key={p.id} p={p} outcome />)}</ul>
+          {(b.skipped?.length ?? 0) > 0 && <p className={`mt-2 text-sm ${muted}`}>Not in the backtest: {b.skipped!.join('; ')}.</p>}
+        </div>
+      )}
+      {tm.ledger.total > 0 && (
+        <p className={`${mono} mt-4 text-[11px] ${muted}`}>
+          Ledger: {tm.ledger.total} predictions on record · {tm.ledger.open} open · {tm.ledger.hits} hit · {tm.ledger.misses} missed{tm.ledger.resolvedNow ? ` · ${tm.ledger.resolvedNow} resolved this run` : ''} · hash-chained
+        </p>
+      )}
+      {tm.note && <p className={`mt-2 text-sm ${muted}`}>{tm.note}</p>}
+    </div>
+  );
+}
+
 /** Render **bold** from the change strings. */
 const bold = (s: string) => s.split('**').map((p, i) => (i % 2 ? <strong key={i}>{p}</strong> : p));
 
@@ -296,6 +405,8 @@ export default function Brief({ final, onCopy, onDownload, copied, notion }: { f
           )}
 
           {has.has('competitors') && <Section id="competitors"><Competitors list={competitors} /></Section>}
+
+          {has.has('timemachine') && final.strategy.timemachine && <Section id="timemachine"><TimeMachine tm={final.strategy.timemachine} /></Section>}
 
           {has.has('changes') && (
             <Section id="changes">

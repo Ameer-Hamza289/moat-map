@@ -18,6 +18,7 @@ import { Run, type CostReport } from './telemetry';
 import { validate, ProfileSchema, CompetitorExtractSchema, ComplaintsSchema, AnalysisSchema, PlansSchema } from './schemas';
 import { normalizeUrl, nameFromHost, looksLikeUrl, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
 import { normalizeCitations } from './critic';
+import { competitorHistory, forecast, backtest, resolve, when, loadLedger, saveLedger, chain, ledgerStats, type CompetitorHistory, type TimeMachine } from './timemachine';
 
 const N_COMPETITORS = Number(process.env.STRATEGY_COMPETITORS ?? 3);
 const MAX_CREDITS = Number(process.env.STRATEGY_MAX_CREDITS ?? 250);
@@ -25,6 +26,7 @@ const N_PLANS = Number(process.env.STRATEGY_PLANS ?? 3);
 const REDDIT_PER_COMPANY = Number(process.env.VOICE_REDDIT_PER_COMPANY ?? 2);
 const VOICE_DOMAINS = ['reddit.com', 'news.ycombinator.com', 'g2.com', 'capterra.com', 'trustpilot.com', 'producthunt.com'];
 const YEAR = new Date().getFullYear();
+const TIMEMACHINE = process.env.TIMEMACHINE !== '0';
 
 type Src = { n: number; url: string; title: string };
 export type Profile = { name: string; one_liner: string; category: string; audience: string; key_features: string[]; pricing: string; differentiators: string[]; sources: number[] };
@@ -83,7 +85,7 @@ export type Quality = {
   resumedFrom: string | null;
 };
 export type StrategyFinal = Extract<AgentEvent, { type: 'final' }> & {
-  strategy: { profile: Profile; competitors: CompetitorIntel[]; analysis: Analysis; plans: Plan[]; changes: string[]; cost: CostReport; quality: Quality; trace: string | null };
+  strategy: { profile: Profile; competitors: CompetitorIntel[]; analysis: Analysis; plans: Plan[]; changes: string[]; cost: CostReport; quality: Quality; trace: string | null; timemachine?: TimeMachine };
 };
 
 // ---------- Orchestrator ----------
@@ -101,7 +103,7 @@ export type StrategyOptions = {
   faultAt?: Stage;
 };
 
-export type Stage = 'site' | 'profile' | 'discover' | 'competitors' | 'complaints' | 'gaps' | 'plans';
+export type Stage = 'site' | 'profile' | 'discover' | 'competitors' | 'history' | 'complaints' | 'gaps' | 'plans' | 'forecast';
 
 type OwnDoc = { n: number; key: string; md: string };
 type Voice = { complaints: Complaint[]; threads: number; stats?: VoiceStats };
@@ -117,8 +119,10 @@ type CheckpointData = {
     discover: { list: Competitor[]; sources: string[] };
     competitors: CompetitorIntel[];
     complaints: Voice;
+    history: CompetitorHistory[];
     gaps: Analysis;
     plans: Plan[];
+    forecast: TimeMachine;
   }>;
 };
 
@@ -289,6 +293,19 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     }
     const research = intel;
 
+    // ---- 3b. Time machine: each competitor's site history from the Wayback Machine, read through Olostep ----
+    // Runs alongside complaint mining (it only needs the competitor list), and is awaited before the gap analysis.
+    let historyP: Promise<CompetitorHistory[]> | null = null;
+    if (TIMEMACHINE && !done('history')) {
+      fault('history');
+      for (const c of research) yield { type: 'tool_call', id: `history_${c.name}`, name: 'site_history', input: { url: c.website, source: 'web.archive.org' } };
+      historyP = run.step('history', () => Promise.all(research.map((c) => {
+        const pricingUrl = sources.find((s) => s.title === `${c.name} pricing`)?.url;
+        return competitorHistory({ name: c.name, website: c.website, pricingUrl }, { canSpend })
+          .catch((e: any) => ({ competitor: c.name, website: c.website, pages: [], events: [], newPaths: null, note: `Error: ${String(e?.message ?? e).slice(0, 120)}` } as CompetitorHistory));
+      })));
+    }
+
     // ---- 4. Voice of the customer ----
     steps++;
     let voice = ck.stages.complaints;
@@ -304,6 +321,23 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       yield { type: 'tool_result', id: 'voice', name: 'mine_complaints', summary: `${voice.complaints.length} complaints from ${voice.threads} threads and reviews`, credits: since(mark), ok: true };
     }
     const vc = voice;
+
+    let histories = ck.stages.history ?? [];
+    if (historyP) {
+      histories = await historyP;
+      // Every archived page Olostep read becomes a numbered source, so forecasts can cite it.
+      for (const h of histories) {
+        for (const p of h.pages) p.n = addSource(p.archiveUrl, `${h.competitor} ${p.kind} page, archived ${p.at}`);
+        const byUrl = new Map(h.pages.map((p) => [p.archiveUrl, p.n]));
+        if (h.newPaths) h.newPaths.n = addSource(h.newPaths.archiveUrl, `${h.competitor} sitemap, archived ${h.newPaths.to}`);
+        for (const e of h.events) e.n = e.kind === 'paths' ? h.newPaths?.n : byUrl.get(e.archiveUrl);
+      }
+      await save('history', histories);
+      for (const h of histories) {
+        const span = h.pages.length ? `${h.pages[0].at.slice(0, 7)} to ${h.pages.at(-1)!.at.slice(0, 7)}` : '';
+        yield { type: 'tool_result', id: `history_${h.competitor}`, name: 'site_history', summary: h.pages.length ? `${h.pages.length} archived versions, ${span}; ${h.events.length} changes` : (h.note ?? 'No history'), credits: h.pages.length + (h.newPaths ? 2 : 0), ok: h.pages.length > 0 };
+      }
+    }
 
     // ---- 5. Gap analysis + ranked ideas, then the critic ----
     steps++;
@@ -339,6 +373,37 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       yield { type: 'tool_result', id: 'plans', name: 'plan_implementation', summary: `${plans.length} plans with ${plans.reduce((n, p) => n + p.bottlenecks.length, 0)} bottlenecks and fixes`, credits: since(mark), ok: plans.length > 0 };
     }
 
+    // ---- 6b. Forecast, backtest and the prediction ledger ----
+    let timemachine = ck.stages.forecast;
+    if (TIMEMACHINE && !timemachine && histories.some((h) => h.pages.length)) {
+      fault('forecast');
+      const judge = getLLM('judge') ?? llm;
+      yield { type: 'tool_call', id: 'forecast', name: 'forecast_competitors', input: { check: `next moves of ${histories.map((h) => h.competitor).join(', ')}; backtest from ${BACKTEST_LABEL}` } };
+      if (llm && judge) {
+        const today = new Date().toISOString().slice(0, 10);
+        const valid = new Set(sources.map((s) => s.n));
+        // If the main model hits a limit, the forecaster falls back to the judge model (its own token allowance).
+        const fallback = judge.model !== llm.model ? judge : getLLM('worker', 1);
+        const errors: string[] = [];
+        const [live, bt, ledger0] = await run.step('forecast', () => Promise.all([
+          forecast(llm, histories, { asOf: today, horizonMonths: 6, validIds: valid, fallback, errors }).catch((e) => { errors.push(String(e?.message ?? e).slice(0, 160)); return []; }),
+          backtest(llm, judge, histories, { today, validIds: valid, fallback, errors }).catch((e) => { errors.push(String(e?.message ?? e).slice(0, 160)); return null; }),
+          track ? loadLedger(host) : Promise.resolve([]),
+        ]));
+        // Earlier runs' open calls are checked against the history read today.
+        const before = ledger0.filter((p) => p.status !== 'open').length;
+        const resolvedOld = await run.step('forecast', () => resolve(judge, ledger0, histories, today).catch(() => ledger0));
+        const ledger = chain(resolvedOld, live);
+        if (track) await saveLedger(host, ledger).catch(() => {});
+        const note = errors.length ? `Some forecasts were skipped: ${[...new Set(errors)].join('; ')}.` : undefined;
+        timemachine = await save('forecast', { histories, forecast: live, backtest: bt, ledger: ledgerStats(ledger, resolvedOld.filter((p) => p.status !== 'open').length - before), note });
+        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: `${live.length} predictions${errors.length ? ` (skipped: ${errors[0]})` : ''}${bt ? ` · backtest from ${bt.cutoff.slice(0, 7)}: ${bt.hits} ${bt.hits === 1 ? 'hit' : 'hits'}, ${bt.misses} missed, ${bt.unresolved} unclear` : ''}`, credits: 0, ok: true };
+      } else {
+        timemachine = { histories, forecast: [], backtest: null, ledger: ledgerStats([]), note: 'Forecasts need an LLM key.' };
+        yield { type: 'tool_result', id: 'forecast', name: 'forecast_competitors', summary: 'Skipped: forecasts need an LLM key', credits: 0, ok: false };
+      }
+    }
+
     // ---- 7. Snapshot + diff against the last run ----
     const snap: Snapshot = {
       at: new Date().toISOString(),
@@ -361,11 +426,11 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       degraded, resumedFrom: resumed?.runId ?? null,
     };
     const trace = await run.save({ status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
-    const text = renderReport({ me: profile, website, intel: research, complaints: vc.complaints, analysis, plans, changes, prev, sources, writer, cost });
+    const text = renderReport({ me: profile, website, intel: research, complaints: vc.complaints, analysis, plans, changes, prev, sources, writer, cost, timemachine });
     finished = true;
     yield {
       type: 'final', text, sources: sources.map((s) => s.url), credits: cost.credits, steps,
-      strategy: { profile, competitors: research, analysis, plans, changes, cost, quality, trace },
+      strategy: { profile, competitors: research, analysis, plans, changes, cost, quality, trace, timemachine },
     };
   } catch (e: any) {
     // Crash: keep the trace and the checkpoint, and tell the caller how to resume.
@@ -769,7 +834,7 @@ export function prices(s: string): string[] {
 
 function renderReport(x: {
   me: Profile; website: string; intel: CompetitorIntel[]; complaints: Complaint[]; analysis: Analysis; plans: Plan[];
-  changes: string[]; prev: Snapshot | null; sources: Src[]; writer: string; cost?: CostReport;
+  changes: string[]; prev: Snapshot | null; sources: Src[]; writer: string; cost?: CostReport; timemachine?: TimeMachine;
 }): string {
   const { me, intel, complaints, analysis: a, plans } = x;
   const cite = (ids: (number | undefined)[]) => [...new Set(ids.filter((n): n is number => !!n))].map((n) => `[${n}]`).join('');
@@ -846,6 +911,8 @@ function renderReport(x: {
     if (p.first_week.length) L.push(`**First week:** ${p.first_week.map((t, i) => `${i + 1}) ${t}`).join(' ')}`);
   });
 
+  if (x.timemachine) L.push(renderTimeMachine(x.timemachine, cite, cell));
+
   if (x.cost) {
     const c = x.cost;
     L.push(`## Run cost`);
@@ -855,6 +922,35 @@ function renderReport(x: {
   L.push(`## Sources`);
   L.push(x.sources.map((s) => `${s.n}. [${s.title.replace(/[[\]]/g, '')}](${s.url})`).join('\n'));
   L.push(`_Every gap, opportunity and idea cites the sources above; uncited ones are dropped._`);
+  return L.join('\n\n');
+}
+
+const BACKTEST_LABEL = `${Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 18)} months ago`;
+
+export function renderTimeMachine(tm: TimeMachine, cite: (ids: (number | undefined)[]) => string, cell: (s: string) => string): string {
+  const L: string[] = ['## Competitor time machine'];
+  L.push('_Each competitor\'s homepage and pricing page over time, from the Wayback Machine, read through Olostep._');
+  for (const h of tm.histories) {
+    if (!h.pages.length) { L.push(`**${h.competitor}**: ${h.note ?? 'no archived versions found'}.`); continue; }
+    L.push(`**${h.competitor}** (${h.pages.length} archived versions, ${h.pages[0].at} to ${h.pages.at(-1)!.at})`);
+    L.push(h.events.length ? h.events.map((e) => `- ${when(e)}: ${e.what} ${cite([e.n])}`).join('\n') : '- No tracked changes between versions.');
+  }
+  if (tm.forecast.length) {
+    L.push('### Predicted next moves');
+    L.push(`| Competitor | Prediction | By | Chance | Signals | Evidence |\n|---|---|---|---|---|---|\n${tm.forecast
+      .map((p) => `| ${cell(p.competitor)} | ${cell(p.claim)} | ${p.by} | ${Math.round(p.probability * 100)}% | ${cell(p.signals.join('; '))} | ${cite(p.evidence)} |`).join('\n')}`);
+  }
+  const b = tm.backtest;
+  if (b) {
+    L.push(`### Backtest: forecasting from ${b.cutoff}`);
+    L.push(`The forecaster saw only pages archived on or before ${b.cutoff}, then a judge model checked each call against what the sites showed by ${b.horizon}. **${b.hits} ${b.hits === 1 ? 'hit' : 'hits'}, ${b.misses} missed, ${b.unresolved} unclear.**${b.brier != null ? ` Brier score ${b.brier} over ${b.scored ?? b.hits + b.misses} scored calls (lower is better; always guessing 50% scores ${b.baselineBrier})${(b.scored ?? b.hits + b.misses) < 5 ? ', too few calls to judge the forecaster' : ''}.` : ''}`);
+    if (b.skipped?.length) L.push(`_Not in the backtest: ${b.skipped.join('; ')}._`);
+    if (b.predictions.length) L.push(`| Competitor | Prediction (made as of ${b.cutoff}) | By | Chance | Outcome |\n|---|---|---|---|---|\n${b.predictions
+      .map((p) => `| ${cell(p.competitor)} | ${cell(p.claim)} ${cite(p.evidence)} | ${p.by} | ${Math.round(p.probability * 100)}% | ${p.status === 'open' ? 'unclear' : `**${p.status}**`}: ${cell(p.resolution ?? '')} |`).join('\n')}`);
+  }
+  const l = tm.ledger;
+  if (l.total) L.push(`_Prediction ledger: ${l.total} predictions on record (${l.open} open, ${l.hits} hit, ${l.misses} missed${l.brier != null ? `, Brier ${l.brier}` : ''})${l.resolvedNow ? `; ${l.resolvedNow} resolved on this run` : ''}. Entries are hash-chained, so past calls can't be edited._`);
+  if (tm.note) L.push(`_${tm.note}_`);
   return L.join('\n\n');
 }
 
