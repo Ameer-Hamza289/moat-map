@@ -4,7 +4,7 @@ import { fmt, secs } from '@/lib/admin';
 import { chats } from '@/lib/db';
 import { deleteChat } from '../../actions';
 import { ConfirmButton } from '../../client';
-import { Badge, PageHeader, Panel, btnDanger, link } from '../../ui';
+import { Badge, Markdown, PageHeader, Panel, btnDanger, link } from '../../ui';
 
 type Turn = { id?: string; kind?: string; text?: string; b?: string; credits?: number; elapsedMs?: number; error?: string | null; stopped?: boolean; startedAt?: number; final?: any };
 
@@ -34,7 +34,7 @@ export default async function ChatPage({ params }: { params: Promise<{ id: strin
             action={<div className="flex gap-1.5"><Badge tone="blue">{t.kind ?? 'turn'}</Badge>{t.error ? <Badge tone="red">error</Badge> : t.stopped ? <Badge tone="amber">stopped</Badge> : null}</div>}>
             <p className="text-sm font-medium">{t.text}{t.b ? ` vs ${t.b}` : ''}</p>
             {t.error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{t.error}</p>}
-            {answer && <p className="mt-3 max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg bg-[#0A1F33]/[0.03] p-3 text-sm text-[#0A1F33]/80">{answer.slice(0, 4000)}{answer.length > 4000 ? '…' : ''}</p>}
+            {answer && <Markdown className="mt-3 max-h-64 overflow-y-auto rounded-lg bg-[#0A1F33]/[0.03] p-3">{`${answer.slice(0, 4000)}${answer.length > 4000 ? '…' : ''}`}</Markdown>}
           </Panel>
         );
       })}
