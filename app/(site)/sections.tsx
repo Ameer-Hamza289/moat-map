@@ -2,8 +2,8 @@
 // Animated sections below the hero. Each plays once when scrolled into view;
 // with reduced motion every one jumps straight to its final state.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
-import { ArrowRightIcon, CheckIcon, FileTextIcon, RadarIcon, SearchIcon, TargetIcon, XIcon } from 'lucide-react';
+import { AnimatePresence, motion, useInView, useMotionValue, useReducedMotion, useScroll, useTransform, type MotionValue } from 'motion/react';
+import { CheckIcon, FileTextIcon, RadarIcon, SearchIcon, TargetIcon, XIcon } from 'lucide-react';
 import { EASE } from './motion';
 
 const mono = 'font-[family-name:var(--font-mono)]';
@@ -35,100 +35,104 @@ export function Chip({ n, active = false }: { n: number; active?: boolean }) {
 
 const pop = { initial: { opacity: 0, y: 6, scale: 0.96 }, animate: { opacity: 1, y: 0, scale: 1 }, transition: { duration: 0.35, ease: EASE } };
 
-/* ───────────── Before / after ───────────── */
-
-// Chips are centred on these points (percent of the canvas), so lines in a 0–100 viewBox meet them exactly.
-const MESS = [
-  { t: 'G2 reviews', tag: 'copied by hand', x: 20, y: 16 },
-  { t: 'Reddit threads', tag: 'no link kept', x: 70, y: 12 },
-  { t: 'Rival pricing pages', tag: 'out of date', x: 44, y: 46 },
-  { t: 'Spreadsheet', tag: null, x: 16, y: 74 },
-  { t: 'Notes doc', tag: 'which source?', x: 76, y: 68 },
-  { t: 'Launch news', tag: null, x: 46, y: 90 },
-];
-const LINKS: [number, number][] = [[0, 1], [0, 2], [1, 2], [2, 3], [2, 4], [4, 5], [3, 5]];
-
 const BRIEF = 'Rival B’s customers say support replies take “a few days” and several are switching to tools with live chat.';
-const BRIEF_ITEMS = ['Gap: no same-day support in the segment', 'Idea: same-day support on the team plan', 'First week: shared inbox, 4-hour reply target'];
+
+/* ───────────── Before / after: the mess becomes the brief, as you scroll ───────────── */
+
+// Loose scraps of manual research, typed straight on the canvas (y in %; x in % from the left, or from the right when negative).
+const SCRAPS = [
+  { t: '“support takes days”', note: 'copied from G2, link lost', x: 4, y: 6, r: -3, size: 'text-lg', font: 'display' },
+  { t: '$12/seat?? or $15', note: 'out of date', x: -4, y: 14, r: 2, size: 'text-base', font: 'mono' },
+  { t: 'reddit.com/r/SaaS/comments/8f…', note: null, x: 10, y: 34, r: -1, size: 'text-sm', font: 'mono' },
+  { t: 'rival B launched something?', note: 'which source?', x: -6, y: 46, r: 3, size: 'text-base', font: 'body' },
+  { t: 'TODO: check their pricing again', note: null, x: 2, y: 62, r: -2, size: 'text-sm', font: 'mono' },
+  { t: 'spreadsheet_v3_final.xlsx', note: null, x: -2, y: 74, r: 1, size: 'text-sm', font: 'mono' },
+  { t: 'people want live chat (?)', note: 'no source', x: 12, y: 88, r: -2, size: 'text-base', font: 'body' },
+] as const;
+
+const ROWS = [
+  ['Gap', 'No same-day support anywhere in the segment', 5],
+  ['Idea', 'Same-day support on the team plan', 6],
+  ['First week', 'Shared inbox, 4-hour reply target', null],
+] as const;
+
+function Scrap({ s, i, p }: { s: (typeof SCRAPS)[number]; i: number; p: MotionValue<number> }) {
+  const start = 0.12 + i * 0.05, end = start + 0.38;
+  const x = useTransform(p, [start, end], [0, 60]);
+  const opacity = useTransform(p, [start, end], [1, 0.12]);
+  const blur = useTransform(p, [start, end], ['blur(0px)', 'blur(3px)']);
+  const font = s.font === 'display' ? display : s.font === 'mono' ? mono : '';
+  return (
+    <motion.div className="absolute" style={{ ...(s.x < 0 ? { right: `${-s.x}%` } : { left: `${s.x}%` }), top: `${s.y}%`, x, opacity, filter: blur }}>
+      <span className="ba-jitter" style={{ animationDelay: `${-i * 0.6}s`, rotate: `${s.r}deg` }}>
+        <span className={`${font} ${s.size} whitespace-nowrap text-[#0A1F33]/75`}>{s.t}</span>
+      </span>
+      {s.note && (
+        <span className={`${mono} mt-0.5 flex items-center gap-1 text-[10px] whitespace-nowrap text-[#B4431F]`}><XIcon className="size-3" />{s.note}</span>
+      )}
+    </motion.div>
+  );
+}
+
+function Appear({ p, at, children, className }: { p: MotionValue<number>; at: number; children: ReactNode; className?: string }) {
+  const opacity = useTransform(p, [at, at + 0.14], [0, 1]);
+  const y = useTransform(p, [at, at + 0.14], [14, 0]);
+  return <motion.div className={className} style={{ opacity, y }}>{children}</motion.div>;
+}
 
 export function BeforeAfter() {
-  // 1–6 chips, 7 packet crosses, 8 brief streams, 9–11 checklist, 12 sources
-  const { ref, step } = useSequence(12, 260, 150);
+  const ref = useRef<HTMLDivElement>(null);
+  const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 80%', 'end 45%'] });
+  const still = useMotionValue(1);
+  const p = reduce ? still : scrollYProgress;
+  const briefRef = useRef<HTMLDivElement>(null);
+  const { scrollYProgress: briefProgress } = useScroll({ target: briefRef, offset: ['start 80%', 'end 55%'] });
+  const q = reduce ? still : briefProgress;
+  const dotY = useTransform(p, [0.05, 0.85], ['0%', '100%']);
+  const lit = useTransform(p, [0.05, 0.85], [0, 1]);
   const words = BRIEF.split(' ');
+
   return (
-    <div ref={ref} className="mt-12 grid items-stretch gap-4 lg:grid-cols-[1fr_56px_1fr]">
-      {/* Today */}
-      <div className={`${card} relative overflow-hidden bg-[#FBFDFF] p-6`}>
+    <div ref={ref} className="relative mt-14 grid overflow-x-clip gap-10 lg:grid-cols-[1fr_1px_1fr] lg:gap-14">
+      {/* Today: scraps on the canvas */}
+      <div>
         <p className={`${mono} flex items-center gap-2 text-xs text-[#B4431F]`}><span className="size-1.5 rounded-full bg-[#E5603A]" />Today · six tabs, no trail</p>
-        <div className="relative mt-4 h-[300px]">
-          <svg aria-hidden className="absolute inset-0 size-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-            {LINKS.map(([a, b], i) => (
-              <motion.line
-                key={i}
-                x1={MESS[a].x} y1={MESS[a].y} x2={MESS[b].x} y2={MESS[b].y}
-                stroke="#E5603A" strokeOpacity={0.4} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke"
-                initial={{ opacity: 0 }} animate={{ opacity: step > Math.max(a, b) ? 1 : 0 }} transition={{ duration: 0.4 }}
-              />
-            ))}
-          </svg>
-          {MESS.map((m, i) => (
-            <div key={m.t} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.x}%`, top: `${m.y}%` }}>
-              <AnimatePresence>
-                {step > i && (
-                  <motion.div {...pop} className="relative">
-                    {/* a little restless: these tabs never sit still */}
-                    <span className="ba-jitter inline-flex rounded-lg border border-[#0B3A5E]/12 bg-white px-2.5 py-1.5 text-[13px] whitespace-nowrap shadow-sm" style={{ animationDelay: `${-i * 0.7}s` }}>{m.t}</span>
-                    {m.tag && (
-                      <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.25 }} className={`${mono} absolute top-full left-1/2 mt-1 flex -translate-x-1/2 items-center gap-1 text-[10px] whitespace-nowrap text-[#B4431F]`}>
-                        <XIcon className="size-3" />{m.tag}
-                      </motion.span>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          ))}
+        <div className="relative mt-6 h-[340px]">
+          {SCRAPS.map((s, i) => <Scrap key={s.t} s={s} i={i} p={p} />)}
         </div>
       </div>
 
-      {/* The run in between */}
-      <div aria-hidden className="relative hidden items-center justify-center lg:flex">
-        <span className="absolute inset-x-0 top-1/2 h-px bg-[#C9E6F8]" />
-        <motion.span className="absolute top-1/2 left-0 h-px origin-left bg-[#1D9BF0]" style={{ width: '100%' }} initial={{ scaleX: 0 }} animate={{ scaleX: step >= 7 ? 1 : 0 }} transition={{ duration: 0.5, ease: EASE }} />
-        <motion.span
-          className="absolute top-1/2 -mt-1 size-2 rounded-full bg-[#1D9BF0] shadow-[0_0_0_3px_rgba(29,155,240,.22),0_0_12px_2px_rgba(29,155,240,.6)]"
-          initial={{ left: '0%', opacity: 0 }} animate={step >= 7 ? { left: ['0%', '100%'], opacity: [1, 1, 0] } : {}} transition={{ duration: 0.5, ease: 'linear' }}
-        />
-        <span className="relative grid size-9 place-items-center rounded-full bg-white text-[#1D9BF0] ring-1 ring-[#1D9BF0]/30"><ArrowRightIcon className="size-4" /></span>
+      {/* The run: a line the dot travels down as you scroll */}
+      <div aria-hidden className="relative hidden lg:block">
+        <span className="absolute inset-0 bg-gradient-to-b from-transparent via-[#BFE3FA] to-transparent" />
+        <motion.span className="absolute inset-x-0 top-0 origin-top bg-[#1D9BF0]" style={{ height: '100%', scaleY: lit }} />
+        <motion.span className="absolute left-1/2 -ml-[5px] size-2.5 rounded-full bg-[#1D9BF0] shadow-[0_0_0_4px_rgba(29,155,240,.18),0_0_16px_3px_rgba(29,155,240,.55)]" style={{ top: dotY }} />
       </div>
 
-      {/* With one run */}
-      <div className={`${card} flex flex-col p-6 shadow-[0_24px_50px_-28px_rgba(11,58,94,0.35)]`}>
-        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With one run</p>
-        <div className="mt-4 flex flex-1 flex-col rounded-xl border border-[#0B3A5E]/10 bg-[#F8FCFF] p-5">
-          <div className="flex items-center justify-between">
-            <span className={`${mono} text-[11px] tracking-wider text-[#0A1F33]/50 uppercase`}>Cited brief · cal.com</span>
-            <span className={`${mono} text-[11px] text-[#0A1F33]/40`}>3 rivals · 14 sources</span>
-          </div>
-          <p className="mt-4 min-h-[52px] text-[15px] leading-relaxed">
+      {/* With one run: the brief, set as type */}
+      <div ref={briefRef}>
+        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With one run · cited brief for cal.com</p>
+        <Appear p={q} at={0} className="mt-6">
+          <p className={`${display} text-2xl leading-snug font-semibold sm:text-[1.7rem]`}>
             {words.map((w, i) => (
-              <motion.span key={i} initial={{ opacity: 0 }} animate={{ opacity: step >= 8 ? 1 : 0 }} transition={{ delay: step >= 8 ? i * 0.03 : 0, duration: 0.2 }}>
-                {i === words.length - 1 ? <>{w.replace(/\.$/, '')}<Chip n={6} />.</> : w}{i === 9 && <Chip n={5} />}{' '}
-              </motion.span>
+              <span key={i}>{i === words.length - 1 ? <>{w.replace(/\.$/, '')}<Chip n={6} />.</> : w}{i === 9 && <Chip n={5} />}{' '}</span>
             ))}
           </p>
-          <ul className="mt-4 space-y-2 text-sm">
-            {BRIEF_ITEMS.map((t, i) => (
-              <motion.li key={t} className="flex gap-2" initial={{ opacity: 0, x: -6 }} animate={step >= 9 + i ? { opacity: 1, x: 0 } : {}} transition={{ duration: 0.35, ease: EASE }}>
-                <CheckIcon className="mt-0.5 size-4 shrink-0 text-[#1D9BF0]" />{t}
-              </motion.li>
-            ))}
-          </ul>
-          <motion.ol className={`${mono} mt-auto space-y-1 border-t border-[#0B3A5E]/10 pt-3 text-[11px] text-[#0A1F33]/55`} initial={{ opacity: 0 }} animate={{ opacity: step >= 12 ? 1 : 0 }} transition={{ duration: 0.4 }} style={{ marginTop: 'auto' }}>
-            <li className="pt-4"><span className="text-[#0B6DB7]">[5]</span> forum thread · rival-b support complaints</li>
-            <li><span className="text-[#0B6DB7]">[6]</span> review page · live chat alternatives</li>
-          </motion.ol>
-        </div>
+        </Appear>
+        <dl className="mt-8 border-t border-[#0B3A5E]/10">
+          {ROWS.map(([k, v, n], i) => (
+            <Appear key={k} p={q} at={0.2 + i * 0.12} className="grid grid-cols-[96px_1fr] gap-4 border-b border-[#0B3A5E]/10 py-3 text-[15px]">
+              <dt className={`${mono} pt-0.5 text-xs text-[#0A1F33]/45`}>{k}</dt>
+              <dd>{v}{n && <Chip n={n} />}</dd>
+            </Appear>
+          ))}
+        </dl>
+        <Appear p={q} at={0.65} className={`${mono} mt-4 space-y-1 text-[11px] text-[#0A1F33]/50`}>
+          <p><span className="text-[#0B6DB7]">[5]</span> forum thread · rival-b support complaints</p>
+          <p><span className="text-[#0B6DB7]">[6]</span> review page · live chat alternatives</p>
+          <p className="pt-1 text-[#0A1F33]/40">3 rivals · 14 sources · 118 credits · 2m 41s</p>
+        </Appear>
       </div>
     </div>
   );
