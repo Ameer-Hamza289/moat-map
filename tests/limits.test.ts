@@ -79,6 +79,17 @@ describe('admit', () => {
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(0);
   });
 
+  it('charges the final event\'s exact total, not the sum of overlapping step figures', async () => {
+    // Parallel steps (complaints + time machine) used to report overlapping credits: 3 x 30 = 90 shown, 60 really spent.
+    async function* overlap() {
+      for (let i = 0; i < 3; i++) yield { type: 'tool_result', credits: 30 } as any;
+      yield { type: 'final', credits: 60 } as any;
+    }
+    const g = (await admit(post({}), 'o@x.com', { spends: true })) as Admitted;
+    await drain(g.track(overlap()));
+    expect(((await admit(post({}), 'o@x.com', { spends: true })) as Admitted).creditsLeft).toBe(140); // 200 - 60
+  });
+
   it('does not charge the user for a run that fails, but still counts it against the global cap', async () => {
     async function* fails() { yield { type: 'tool_result', credits: 25 } as any; yield { type: 'error', message: 'No analysis provider available' } as any; }
     async function* crashes() { yield { type: 'tool_result', credits: 25 } as any; throw new Error('boom'); }

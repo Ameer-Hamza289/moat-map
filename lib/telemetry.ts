@@ -58,6 +58,8 @@ export class Run {
   }
 
   get credits() { return this.spans.reduce((n, s) => n + (s.kind === 'olostep' ? s.credits : 0), 0); }
+  /** Credits spent inside one step. Exact even when steps run in parallel (unlike a before/after difference of run.credits). */
+  stepCredits(step: string) { return this.spans.reduce((n, s) => n + (s.kind === 'olostep' && s.step === step ? s.credits : 0), 0); }
   /** Credits spent plus credits reserved by calls still in flight. */
   get committed() { return this.credits + this.reserved; }
   canSpend(n: number) { return this.committed + n <= this.creditCap; }
