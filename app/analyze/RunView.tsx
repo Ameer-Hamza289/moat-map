@@ -30,7 +30,7 @@ function Shim({ children }: { children: string }) {
 
 function Node({ ic, title, sub, on }: { ic: string; title: string; sub: string; on: boolean }) {
   return (
-    <div className="w-[88px] shrink-0 text-center">
+    <div className="max-w-[88px] min-w-0 flex-1 text-center">
       <div className={`mx-auto mb-1.5 grid size-10 place-items-center rounded-xl border bg-white text-[13px] font-semibold ${mono} ${on ? 'border-[#1D9BF0] text-[#1D9BF0] shadow-[0_0_0_4px_rgba(29,155,240,.15)]' : rule}`}>{ic}</div>
       <b className="block truncate text-[13px]">{title}</b>
       <span className={`block truncate text-[11px] ${mono} ${muted}`}>{sub}</span>
@@ -39,7 +39,7 @@ function Node({ ic, title, sub, on }: { ic: string; title: string; sub: string; 
 }
 
 function Edge({ on, back }: { on: boolean; back?: boolean }) {
-  return <div className={`relative mx-1.5 mb-[26px] h-0.5 flex-1 ${on ? `rv-ride bg-gradient-to-r from-[#BFE3FA] to-[#1D9BF0] ${back ? 'rv-back' : ''}` : 'bg-[#0B3A5E]/10'}`} />;
+  return <div className={`relative mx-1 mb-[26px] h-0.5 min-w-3 flex-1 sm:mx-1.5 ${on ? `rv-ride bg-gradient-to-r from-[#BFE3FA] to-[#1D9BF0] ${back ? 'rv-back' : ''}` : 'bg-[#0B3A5E]/10'}`} />;
 }
 
 function Chip({ actor }: { actor: string }) {
@@ -126,10 +126,10 @@ function Stage({ s }: { s: StageView }) {
   );
 }
 
-export default function RunView({ view, running, elapsedMs, credits, finalCost, writer, sources, input, collapsed, onToggle }: {
+export default function RunView({ view, running, elapsedMs, credits, finalCost, writer, sources, input, done, collapsed, onToggle }: {
   view: View; running: boolean; elapsedMs: number; credits: number;
   finalCost?: { olostepCalls: number; llmCalls: number; ms: number; credits: number };
-  writer: string; sources: number; input: string; collapsed: boolean; onToggle: () => void;
+  writer: string; sources: number; input: string; done: boolean; collapsed: boolean; onToggle: () => void;
 }) {
   const strategy = view.stages.length > 0;
   const cr = finalCost?.credits ?? credits;
@@ -137,7 +137,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
   const llm = finalCost?.llmCalls ?? view.llmCalls;
   const ms = finalCost?.ms ?? elapsedMs;
   const active = running ? view.active : null;
-  const done = collapsed || (!running && !!finalCost);
+  const folded = done && collapsed; // finished and folded: compact meter, no tall side column
   const [who, what] = view.caption ? [view.caption.split(' · ')[0], view.caption.slice(view.caption.indexOf(' · ') + 3)] : ['', ''];
   const cap = view.creditCap;
   const C = 150.8; // 2πr, r = 24
@@ -148,7 +148,7 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
   ];
 
   return (
-    <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-12">
+    <section className={`grid gap-6 ${folded ? '' : 'lg:grid-cols-[minmax(0,1fr)_260px] lg:gap-12'}`}>
       <style>{CSS}</style>
       <div className="min-w-0">
         <div aria-label="Who is working right now" className={`flex items-center border-b ${rule} pt-[18px] pb-[22px]`}>
@@ -158,14 +158,14 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
           <Edge on={active !== null} back={active === 'llm'} />
           <Node ic="◎" title="Olostep" sub="reads the web" on={active === 'olostep'} />
           <Edge on={false} />
-          <Node ic="¶" title="Brief" sub="cited" on={collapsed} />
+          <Node ic="¶" title="Brief" sub="cited" on={done} />
         </div>
         {running && (
-          <p className={`pt-2.5 text-[13px] ${muted}`}>
+          <p className={`truncate pt-2.5 text-[13px] ${muted}`} title={view.caption ?? undefined}>
             {view.caption ? <><b className="font-semibold text-[#0A1F33]">{who}</b> · {what}</> : <Shim>Working…</Shim>}
           </p>
         )}
-        {view.notes.map((n, i) => <p key={i} className={`pt-1 text-[13px] ${muted}`}>{n}</p>)}
+        {view.notes.map((n, i) => <p key={i} className={`pt-1 text-[13px] break-words ${muted}`}>{n}</p>)}
 
         {done && (
           <div className={`flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b ${rule} py-3.5 text-sm`}>
@@ -184,30 +184,30 @@ export default function RunView({ view, running, elapsedMs, credits, finalCost, 
         ))}
       </div>
 
-      <aside aria-label="This run" className="-order-1 self-start text-[13px] lg:sticky lg:top-5 lg:order-none">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 lg:block">
-          <div className={`flex items-center gap-3.5 lg:border-b ${rule} lg:pb-4`}>
+      <aside aria-label="This run" className={`-order-1 min-w-0 self-start text-[13px] ${folded ? '' : 'lg:sticky lg:top-5 lg:order-none'}`}>
+        <div className={`flex flex-wrap items-center gap-x-6 gap-y-2 ${folded ? '' : 'lg:block'}`}>
+          <div className={`flex items-center gap-3.5 ${rule} ${folded ? '' : 'lg:border-b lg:pb-4'}`}>
             {cap != null && (
-              <svg viewBox="0 0 56 56" aria-hidden="true" className="size-10 -rotate-90 lg:size-14">
+              <svg viewBox="0 0 56 56" aria-hidden="true" className={`size-10 -rotate-90 ${folded ? '' : 'lg:size-14'}`}>
                 <circle cx="28" cy="28" r="24" fill="none" stroke="rgba(11,58,94,.1)" strokeWidth="6" />
                 <circle cx="28" cy="28" r="24" fill="none" stroke="#1D9BF0" strokeWidth="6" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - Math.min(cr / cap, 1))} />
               </svg>
             )}
             <div>
-              <b className={`${display} block text-lg font-semibold lg:text-[22px]`}>{cr}</b>
-              <span className={muted}>{cap != null ? `of ${cap} credits` : 'credits'}</span>
+              <b className={`${display} block text-lg font-semibold ${folded ? '' : 'lg:text-[22px]'}`}>{cr}</b>
+              <span className="whitespace-nowrap text-[#0A1F33]/55">{cap != null ? `of ${cap} credits` : 'credits'}</span>
             </div>
           </div>
-          <dl className={`flex flex-wrap gap-x-5 gap-y-1 lg:grid lg:grid-cols-[1fr_auto] lg:gap-y-2 lg:border-b ${rule} lg:py-4`}>
+          <dl className={`flex min-w-0 flex-wrap gap-x-5 gap-y-1 ${rule} ${folded ? '' : 'lg:grid lg:grid-cols-[auto_minmax(0,1fr)] lg:gap-x-4 lg:gap-y-2 lg:border-b lg:py-4'}`}>
             {kv.map(([k, v]) => (
-              <div key={k} className="flex gap-1.5 lg:contents">
-                <dt className={muted}>{k}</dt>
-                <dd className={`${mono} text-[12.5px] lg:text-right`}>{v}</dd>
+              <div key={k} className={`flex min-w-0 gap-1.5 ${folded ? '' : 'lg:contents'}`}>
+                <dt className={`whitespace-nowrap ${muted}`}>{k}</dt>
+                <dd className={`${mono} min-w-0 truncate text-[12.5px] ${folded ? '' : 'lg:text-right'}`} title={v}>{v}</dd>
               </div>
             ))}
           </dl>
         </div>
-        <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Olostep does all web reading. The LLM only plans and writes from what Olostep returned, so every claim links to a page.</p>
+        {!folded && <p className={`hidden pt-3.5 leading-normal lg:block ${muted}`}>Olostep does all web reading. The LLM only plans and writes from what Olostep returned, so every claim links to a page.</p>}
       </aside>
     </section>
   );

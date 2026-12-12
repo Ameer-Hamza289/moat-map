@@ -90,7 +90,7 @@ describe('deriveRun', () => {
 describe('RunView', () => {
   const props = (o: object = {}) => ({
     view: deriveRun(mid, { strategy: true, running: true }), running: true, elapsedMs: 48000, credits: 23,
-    writer: 'Groq (gpt-oss-120b)', sources: 9, input: 'cal.com', collapsed: false, onToggle() {}, ...o,
+    writer: 'Groq (gpt-oss-120b)', sources: 9, input: 'cal.com', done: false, collapsed: false, onToggle() {}, ...o,
   });
   it('renders stages, actors, calls and the meter mid-run', () => {
     const html = renderToString(createElement(RunView, props()));
@@ -100,9 +100,17 @@ describe('RunView', () => {
   });
   it('collapses to one summary line when done', () => {
     const html = renderToString(createElement(RunView, props({
-      running: false, collapsed: true, finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
+      running: false, done: true, collapsed: true, finalCost: { olostepCalls: 41, llmCalls: 9, ms: 161000, credits: 118 },
     })));
     expect(html).toContain('41 Olostep calls · 9 LLM calls · 118 credits · 2m 41s');
     expect(html).not.toContain('Read your site');
+    expect(html).toContain('Show steps');
+    expect(html).not.toContain('every claim links to a page'); // folded: compact meter, no tall side column
+  });
+  it('research run can fold its steps again after reopening them', () => {
+    const view = deriveRun([call('a', 'web_search', { query: 'x' }, true)], { strategy: false, running: false });
+    const html = renderToString(createElement(RunView, props({ view, running: false, done: true, collapsed: false })));
+    expect(html).toContain('Hide steps');
+    expect(html).toContain('POST /v1/searches');
   });
 });

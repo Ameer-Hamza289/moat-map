@@ -52,6 +52,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
   const [collapsed, setCollapsed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const autoRan = useRef(false);
+  const lastRun = useRef<{ mode: Mode; a: string; b?: string } | null>(null);
 
   const [sender, setSender] = useState({ name: '', company: '', offer: '', goal: 'Book a 15-minute intro call' });
   const [email, setEmail] = useState<Email | null>(null);
@@ -73,19 +74,19 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
     return () => clearInterval(t);
   }, [running, startedAt]);
 
-  async function run(c: string, b?: string) {
-    const compare = mode === 'compare';
+  async function run(c: string, b?: string, m: Mode = mode) {
+    const compare = m === 'compare';
     if (!c.trim() || running || (compare && !b?.trim())) return;
     setCompany(c);
     setSteps([]); setFinal(null); setError(null); setCredits(0); setEmail(null); setEmailError(null); setTab(0); setRunning(true);
-    setRunMode(mode); setStartedAt(Date.now()); setElapsedMs(0); setCollapsed(false);
+    lastRun.current = { mode: m, a: c, b }; setRunMode(m); setStartedAt(Date.now()); setElapsedMs(0); setCollapsed(false);
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      const res = await fetch(ENDPOINT[mode], {
+      const res = await fetch(ENDPOINT[m], {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mode === 'compare' ? { a: c, b } : mode === 'strategy' ? { startup: c } : { company: c }),
+        body: JSON.stringify(m === 'compare' ? { a: c, b } : m === 'strategy' ? { startup: c } : { company: c }),
         signal: ac.signal,
       });
       if (!res.ok || !res.body) throw new Error(`Request failed: ${res.status} ${await res.text()}`);
@@ -180,6 +181,13 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
 
   const sources = current && final?.reports ? final.reports[tab - 1]?.sources : final?.sources;
 
+  function retry() {
+    const l = lastRun.current;
+    if (!l) return;
+    setMode(l.mode); setCompanyB(l.b ?? '');
+    run(l.a, l.b, l.mode);
+  }
+
   const tryList: { label: string; go: () => void }[] =
     mode === 'compare'
       ? compareExamples.map(([x, y]) => ({ label: `${x} vs ${y}`, go: () => { setCompany(x); setCompanyB(y); run(x, y); } }))
@@ -234,7 +242,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
       {(running || steps.length > 0) && (
         <RunView
           view={view} running={running} elapsedMs={elapsedMs} credits={credits} finalCost={finalCost}
-          writer={writer} sources={seen} input={company} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
+          writer={writer} sources={seen} input={lastRun.current?.a ?? company} done={!!final} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)}
         />
       )}
 
@@ -250,7 +258,7 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
           <b className="block">{error}</b>
           <span className={`text-[13px] ${muted}`}>Progress so far is kept above.</span>
           <br />
-          <button type="button" onClick={() => run(company, companyB)} className={`mt-2 rounded-sm text-[13px] font-semibold text-[#1D9BF0] hover:underline ${focus}`}>Try again</button>
+          <button type="button" onClick={retry} className={`mt-2 rounded-sm text-[13px] font-semibold text-[#1D9BF0] hover:underline ${focus}`}>Try again</button>
         </div>
       )}
 
