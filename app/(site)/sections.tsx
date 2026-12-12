@@ -239,41 +239,85 @@ export function Stagger({ children, className, gap = 0.08 }: { children: ReactNo
 /* ───────────── Sources: the check step drops an uncited claim ───────────── */
 
 const SOURCES = [
-  { n: 5, text: 'forum thread · rival-b support complaints' },
-  { n: 6, text: 'review page · live chat alternatives' },
-];
+  { n: 5, text: 'forum thread · rival-b support complaints', url: 'reddit.com/r/SaaS/comments/…/rival_b_support', who: 'u/ops_lead · 41 points',
+    before: 'Opened a ticket with Rival B on Monday. Replies take ', quote: '“a few days”', after: ', every single time. Thinking of leaving.' },
+  { n: 6, text: 'review page · live chat alternatives', url: 'g2.com/products/rival-b/reviews', who: 'Verified user · 2 of 5 stars',
+    before: 'Good product, slow support. ', quote: 'We switched to a tool with live chat', after: ' last month and get answers in minutes.' },
+] as const;
+
+/** The page a citation points to, with the cited words highlighted. */
+function SourcePage({ s }: { s: (typeof SOURCES)[number] }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.35, ease: EASE }} className="absolute inset-0 flex flex-col bg-[#F8FCFF]">
+      <div className={`${mono} flex items-center gap-2 border-b border-[#0B3A5E]/10 px-4 py-2.5 text-[11px] text-[#0A1F33]/50`}>
+        <span className="flex gap-1">{[0, 1, 2].map((i) => <span key={i} className="size-2 rounded-full bg-[#0B3A5E]/12" />)}</span>
+        <span className="truncate">{s.url}</span>
+        <span className="ml-auto shrink-0 rounded bg-[#1D9BF0]/12 px-1.5 text-[#0B6DB7]">[{s.n}]</span>
+      </div>
+      <div className="flex-1 p-5">
+        <p className={`${mono} text-[11px] text-[#0A1F33]/45`}>{s.who}</p>
+        <p className="mt-2 leading-relaxed text-[#0A1F33]/80">
+          {s.before}
+          <motion.mark
+            className="rounded-sm bg-no-repeat px-0.5 text-[#0A1F33]"
+            style={{ backgroundImage: 'linear-gradient(rgba(29,155,240,.22),rgba(29,155,240,.22))', backgroundColor: 'transparent' }}
+            initial={{ backgroundSize: '0% 100%' }} animate={{ backgroundSize: '100% 100%' }} transition={{ duration: 0.6, ease: EASE, delay: 0.25 }}
+          >
+            {s.quote}
+          </motion.mark>
+          {s.after}
+        </p>
+        <div className="mt-5 space-y-2" aria-hidden>
+          {[0.92, 0.78, 0.6].map((w, i) => <span key={i} className="block h-2 rounded-full bg-[#0B3A5E]/6" style={{ width: `${w * 100}%` }} />)}
+        </div>
+      </div>
+      <p className={`${mono} border-t border-[#0B3A5E]/10 px-4 py-2.5 text-[10px] text-[#0A1F33]/45`}>Read in full by the agent · quoted, not paraphrased</p>
+    </motion.div>
+  );
+}
 
 export function SourcesDemo() {
-  // 1 cited sentence, 2 uncited claim appears, 3 check step strikes it, 4 source list
+  // 1 cited sentence, 2 uncited claim appears, 3 check step strikes it, 4 source list and the first source page
   const { ref, step } = useSequence(4, 700, 100);
   const [hover, setHover] = useState<number | null>(null);
+  const shown = SOURCES.find((s) => s.n === (hover ?? (step >= 4 ? 5 : null)));
+  const point = (n: number) => ({ onMouseEnter: () => setHover(n), onMouseLeave: () => setHover(null), onFocus: () => setHover(n), onBlur: () => setHover(null), tabIndex: 0 });
   const chip = (n: number) => (
-    <span onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n)} onBlur={() => setHover(null)} tabIndex={0} className="cursor-default rounded outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]">
-      <Chip n={n} active={hover === n} />
+    <span {...point(n)} className="cursor-default rounded outline-none focus-visible:ring-2 focus-visible:ring-[#1D9BF0]">
+      <Chip n={n} active={shown?.n === n} />
     </span>
   );
   return (
-    <div ref={ref} className={`${card} mt-12 max-w-2xl p-6 shadow-sm`}>
-      <motion.p className="leading-relaxed" initial={{ opacity: 0 }} animate={{ opacity: step >= 1 ? 1 : 0 }} transition={{ duration: 0.4 }}>
-        Customers of Rival B say replies take “a few days”{chip(5)} and several are switching to tools with live chat{chip(6)}.
-      </motion.p>
-      <motion.div className="relative mt-2 inline-flex items-center gap-2" initial={{ opacity: 0 }} animate={{ opacity: step >= 2 ? 1 : 0 }} transition={{ duration: 0.4 }}>
-        <span className={`relative leading-relaxed transition-colors duration-500 ${step >= 3 ? 'text-[#0A1F33]/35' : ''}`}>
-          Most users want a mobile app.
-          <motion.span aria-hidden className="absolute top-1/2 left-0 h-[1.5px] w-full origin-left bg-[#E5603A]/70" initial={{ scaleX: 0 }} animate={{ scaleX: step >= 3 ? 1 : 0 }} transition={{ duration: 0.45, ease: EASE }} />
-        </span>
-        <AnimatePresence>
-          {step >= 3 && <motion.span {...pop} className={`${mono} rounded bg-[#FDECEC] px-1.5 py-0.5 text-[10px] text-[#9B2C2C]`}>dropped · no source</motion.span>}
-        </AnimatePresence>
-      </motion.div>
-      <motion.ol className={`${mono} mt-5 space-y-1 border-t border-[#0B3A5E]/10 pt-4 text-xs text-[#0A1F33]/60`} initial={{ opacity: 0 }} animate={{ opacity: step >= 4 ? 1 : 0 }} transition={{ duration: 0.4 }}>
-        {SOURCES.map((s) => (
-          <li key={s.n} className={`-mx-2 rounded px-2 py-0.5 transition-colors ${hover === s.n ? 'bg-[#1D9BF0]/10 text-[#0A1F33]' : ''}`}>
-            <span className="text-[#0B6DB7]">[{s.n}]</span> {s.text}
-          </li>
-        ))}
-      </motion.ol>
-      <p className={`${mono} mt-3 text-[10px] text-[#0A1F33]/40`}>Hover a number to see its source.</p>
+    <div ref={ref} className="mt-12 grid gap-4 md:grid-cols-2">
+      <div className={`${card} p-6 shadow-sm`}>
+        <p className={`${mono} mb-4 text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>The brief</p>
+        <motion.p className="leading-relaxed" initial={{ opacity: 0 }} animate={{ opacity: step >= 1 ? 1 : 0 }} transition={{ duration: 0.4 }}>
+          Customers of Rival B say replies take “a few days”{chip(5)} and several are switching to tools with live chat{chip(6)}.
+        </motion.p>
+        <motion.div className="relative mt-2 inline-flex items-center gap-2" initial={{ opacity: 0 }} animate={{ opacity: step >= 2 ? 1 : 0 }} transition={{ duration: 0.4 }}>
+          <span className={`relative leading-relaxed transition-colors duration-500 ${step >= 3 ? 'text-[#0A1F33]/35' : ''}`}>
+            Most users want a mobile app.
+            <motion.span aria-hidden className="absolute top-1/2 left-0 h-[1.5px] w-full origin-left bg-[#E5603A]/70" initial={{ scaleX: 0 }} animate={{ scaleX: step >= 3 ? 1 : 0 }} transition={{ duration: 0.45, ease: EASE }} />
+          </span>
+          <AnimatePresence>
+            {step >= 3 && <motion.span {...pop} className={`${mono} rounded bg-[#FDECEC] px-1.5 py-0.5 text-[10px] text-[#9B2C2C]`}>dropped · no source</motion.span>}
+          </AnimatePresence>
+        </motion.div>
+        <motion.ol className={`${mono} mt-5 space-y-1 border-t border-[#0B3A5E]/10 pt-4 text-xs text-[#0A1F33]/60`} initial={{ opacity: 0 }} animate={{ opacity: step >= 4 ? 1 : 0 }} transition={{ duration: 0.4 }}>
+          {SOURCES.map((s) => (
+            <li key={s.n} {...point(s.n)} className={`-mx-2 cursor-default rounded px-2 py-0.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#1D9BF0] ${shown?.n === s.n ? 'bg-[#1D9BF0]/10 text-[#0A1F33]' : ''}`}>
+              <span className="text-[#0B6DB7]">[{s.n}]</span> {s.text}
+            </li>
+          ))}
+        </motion.ol>
+        <p className={`${mono} mt-3 text-[10px] text-[#0A1F33]/40`}>Hover or focus a number to open its source.</p>
+      </div>
+
+      {/* The source itself: the cited words, highlighted on the page they came from */}
+      <div aria-live="polite" className={`${card} relative min-h-[300px] overflow-hidden bg-[#F8FCFF]`}>
+        {!shown && <p className={`${mono} absolute inset-0 grid place-items-center text-xs text-[#0A1F33]/35`}>waiting for the check step…</p>}
+        <AnimatePresence>{shown && <SourcePage key={shown.n} s={shown} />}</AnimatePresence>
+      </div>
     </div>
   );
 }

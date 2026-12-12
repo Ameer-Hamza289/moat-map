@@ -13,7 +13,7 @@ export default function Nav({ name }: { name: string }) {
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     const io = new IntersectionObserver(
-      (es) => es.forEach((e) => e.isIntersecting && setActive(e.target.id)),
+      (es) => es.forEach((e) => setActive((a) => (e.isIntersecting ? e.target.id : a === e.target.id ? '' : a))),
       { rootMargin: '-45% 0px -50% 0px' },
     );
     LINKS.forEach(([id]) => { const el = document.getElementById(id); if (el) io.observe(el); });
