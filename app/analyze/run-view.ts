@@ -14,7 +14,7 @@ export type RunView = {
   active: 'olostep' | 'llm' | null;
   caption: string | null;
   creditCap: number | null;
-  notes: string[];
+  notes: string[];              // text steps outside stages: all in other modes; in strategy mode, notices like "Resuming run" (not Plan: or fallbacks)
 };
 
 type Info = { label: string; actor: Actor; endpoint: string; stage?: StageId };
@@ -74,8 +74,8 @@ export function deriveRun(steps: Step[], opts: { strategy: boolean; running: boo
       if (st.kind === 'thinking') continue;
       const m = /Budget: (\d+) credits/.exec(st.text);
       if (m) creditCap = Number(m[1]);
-      if (!opts.strategy) notes.push(st.text);
-      else if (st.text.startsWith('LLM provider unavailable') && lastStage) lastStage.fallbacks.push(st.text);
+      if (opts.strategy && st.text.startsWith('LLM provider unavailable') && lastStage) lastStage.fallbacks.push(st.text);
+      else if (!opts.strategy || !st.text.startsWith('Plan:')) notes.push(st.text);
       continue;
     }
     const info = TOOL_INFO[st.name];

@@ -62,6 +62,10 @@ describe('deriveRun', () => {
     expect(v.stages[2].fallbacks).toHaveLength(1);
     expect(v.notes).toEqual([]);
   });
+  it('strategy notes keep only notices', () => {
+    const v = deriveRun([text('Plan: x. Budget: 250 credits'), text('Resuming run abc: reusing site, profile')], { strategy: true, running: true });
+    expect(v.notes).toEqual(['Resuming run abc: reusing site, profile']);
+  });
   it('unknown tool', () => {
     const v = deriveRun([call('z', 'brand_new_tool', {}, true)], { strategy: true, running: true });
     expect(v.calls[0]).toMatchObject({ actor: 'code', endpoint: 'brand_new_tool', label: 'brand_new_tool' });
