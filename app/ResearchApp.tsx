@@ -54,9 +54,9 @@ function describeInput(input: any): string {
   return input.query ?? input.url ?? input.question ?? input.companies ?? input.check ?? JSON.stringify(input).slice(0, 120);
 }
 
-export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string }) {
+export default function ResearchApp({ examples, compareExamples, strategyExamples, writer, initialStartup, initialMode }: { examples: string[]; compareExamples: [string, string][]; strategyExamples: string[]; writer: string; initialStartup?: string; initialMode?: 'strategy' | 'one' }) {
   const [company, setCompany] = useState('');
-  const [mode, setMode] = useState<Mode>('strategy');
+  const [mode, setMode] = useState<Mode>(initialMode ?? 'strategy');
   const [companyB, setCompanyB] = useState('');
   const [tab, setTab] = useState(0); // compare mode: 0 = comparison, 1 = A, 2 = B
   const [steps, setSteps] = useState<Step[]>([]);

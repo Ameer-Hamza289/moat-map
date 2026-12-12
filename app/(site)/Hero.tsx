@@ -26,6 +26,12 @@ const HERO_CSS = `
   .hero-underline{animation:none;stroke-dashoffset:0}
 }`;
 
+const MODES = [
+  { id: 'strategy', label: 'My startup', placeholder: 'yourstartup.com', button: 'Analyze my startup' },
+  { id: 'one', label: 'One competitor', placeholder: 'competitor.com', button: 'Research this rival' },
+] as const;
+type ModeId = (typeof MODES)[number]['id'];
+
 const BEFORE = ['Find', 'where', 'your', 'rivals’', 'customers', 'are'];
 const AFTER = ['Build', 'that.'];
 const wordDelay = (i: number) => ({ animationDelay: `${200 + i * 40}ms` });
@@ -40,6 +46,8 @@ export default function Hero() {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState('');
   const [starting, setStarting] = useState(false);
+  const [mode, setMode] = useState<ModeId>('strategy');
+  const m = MODES.find((x) => x.id === mode)!;
   const domain = toDomain(url);
   const short = domain.length > 22 ? `${domain.slice(0, 21)}…` : domain;
 
@@ -54,14 +62,14 @@ export default function Hero() {
     if (!domain) { input.current?.focus(); return; }
     if (!starting) setStarting(true); // WorkflowHero plays the fast pass, then calls go()
   }
-  const go = () => router.push(`/analyze?startup=${encodeURIComponent(domain)}`);
+  const go = () => router.push(`/analyze?startup=${encodeURIComponent(domain)}${mode === 'one' ? '&mode=one' : ''}`);
 
   return (
     <section className="relative overflow-hidden">
       <style>{HERO_CSS}</style>
 
       {/* Sky and clouds */}
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[820px] bg-gradient-to-b from-[#BFE3FA] via-[#DDF0FC] to-[#F3F9FE]" />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-[900px] bg-gradient-to-b from-[#BFE3FA] via-[#DDF0FC] to-[#F3F9FE]" />
       <motion.div aria-hidden style={{ y: farY }} className="pointer-events-none absolute -top-24 right-[-10%]">
         <div className="hero-drift size-[520px] rounded-full bg-[#7CC8F5]/40 blur-3xl" />
       </motion.div>
@@ -69,7 +77,7 @@ export default function Hero() {
         <div className="hero-drift size-[380px] rounded-full bg-white/60 blur-3xl" style={{ animationDelay: '-9s' }} />
       </motion.div>
 
-      <div className="relative mx-auto max-w-6xl px-5 pt-10 pb-16 lg:pt-16">
+      <div className="relative mx-auto max-w-6xl px-5 pt-28 pb-16 lg:pt-36">
         <div className="max-w-3xl">
           <p className={`hero-rise ${mono} mb-4 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
             <span className="size-1.5 rounded-full bg-[#1D9BF0]" /> Competitor research, with receipts
@@ -84,15 +92,31 @@ export default function Hero() {
               </svg>
             </span>
             <span className="hero-word" style={wordDelay(BEFORE.length)}>.</span>{' '}
-            {AFTER.map((w, i) => <span key={w}><span className="hero-word" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
+            {AFTER.map((w, i) => <span key={w}><span className="hero-word text-[#0A1F33]/35" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
           </h1>
 
           <p className="hero-rise mt-5 max-w-xl text-lg leading-relaxed text-[#0A1F33]/70" style={{ animationDelay: '650ms' }}>
             Paste your website. The agent finds your competitors, reads what their customers complain about, and hands back a cited plan for what to build next.
           </p>
 
-          <form onSubmit={submit} className="hero-rise mt-8 flex w-full max-w-xl flex-col gap-2 sm:flex-row" style={{ animationDelay: '700ms' }}>
-            <label htmlFor="hero-url" className="sr-only">Your startup’s website</label>
+          <div role="radiogroup" aria-label="What to analyze" className="hero-rise mt-8 inline-flex rounded-xl bg-white/60 p-1 ring-1 ring-[#0B3A5E]/10" style={{ animationDelay: '680ms' }}>
+            {MODES.map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                role="radio"
+                aria-checked={mode === x.id}
+                disabled={starting}
+                onClick={() => setMode(x.id)}
+                className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${mode === x.id ? 'bg-white text-[#0A1F33] shadow-sm' : 'text-[#0A1F33]/55 hover:text-[#0A1F33]'}`}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={submit} className="hero-rise mt-2.5 flex w-full max-w-xl flex-col gap-2 sm:flex-row" style={{ animationDelay: '700ms' }}>
+            <label htmlFor="hero-url" className="sr-only">{mode === 'one' ? 'Competitor’s website' : 'Your startup’s website'}</label>
             <input
               ref={input}
               id="hero-url"
@@ -100,7 +124,7 @@ export default function Hero() {
               value={url}
               onChange={(e) => setUrl(e.target.value)}
               disabled={starting}
-              placeholder="yourstartup.com"
+              placeholder={m.placeholder}
               autoComplete="url"
               className="h-12 w-full rounded-xl border border-[#0B3A5E]/15 bg-white px-4 text-base shadow-sm outline-none transition focus:border-[#1D9BF0] focus:ring-4 focus:ring-[#1D9BF0]/20 disabled:opacity-70 sm:flex-1"
             />
@@ -109,7 +133,7 @@ export default function Hero() {
               disabled={starting}
               className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-[#0B3A5E] px-5 font-medium text-white shadow-sm transition hover:bg-[#0A2F4D] focus-visible:ring-4 focus-visible:ring-[#1D9BF0]/40 focus-visible:outline-none disabled:cursor-wait"
             >
-              {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>Analyze my startup<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
+              {starting ? <>Starting<Loader2Icon className="size-4 animate-spin" /></> : <>{m.button}<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" /></>}
             </button>
           </form>
 

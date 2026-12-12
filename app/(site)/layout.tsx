@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { MotionProvider } from './motion';
 import { Bricolage_Grotesque, Figtree, JetBrains_Mono } from 'next/font/google';
 
 const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display', axes: ['opsz', 'wdth'] });
@@ -12,7 +13,7 @@ export default function LandingLayout({ children }: { children: ReactNode }) {
     <div
       className={`${display.variable} ${body.variable} ${mono.variable} min-h-screen bg-[#F3F9FE] font-[family-name:var(--font-body)] text-[#0A1F33] antialiased`}
     >
-      {children}
+      <MotionProvider>{children}</MotionProvider>
     </div>
   );
 }
