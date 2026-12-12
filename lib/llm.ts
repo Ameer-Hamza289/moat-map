@@ -1,0 +1,234 @@
+// LLM provider adapter. One small interface, two kinds of backend:
+//   groq   -> Groq (OpenAI-compatible Chat Completions)  <- the default for this project
+//   claude -> Anthropic Messages API (official SDK)
+//   openai -> any other OpenAI-compatible endpoint (OPENAI_API_KEY + optional LLM_BASE_URL)
+// Pick one with LLM_PROVIDER; otherwise the first provider with a key wins.
+// With no key at all, providerName() returns null and the app runs Olostep-only.
+import Anthropic from '@anthropic-ai/sdk';
+
+export type ProviderName = 'groq' | 'claude' | 'openai';
+
+export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
+export type ToolCall = { id: string; name: string; input: Record<string, any> };
+
+/** Provider-neutral conversation. `raw` keeps a provider's own assistant turn so it can be echoed back exactly. */
+export type ChatMessage =
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; text: string; toolCalls: ToolCall[]; raw?: unknown }
+  | { role: 'tool'; results: { id: string; name: string; content: string; isError?: boolean }[] };
+
+export type ChatRequest = {
+  system: string;
+  messages: ChatMessage[];
+  tools?: ToolDef[];
+  toolChoice?: 'auto' | 'none';
+  maxTokens?: number;
+  /** Ask for a JSON object back (no tools). Adapters do their best: OpenAI-compatible APIs use response_format. */
+  json?: boolean;
+};
+
+export type ChatResponse = {
+  text: string;
+  toolCalls: ToolCall[];
+  thinking?: string;
+  refused?: boolean;
+  /** Assistant turn to append to the conversation for the next request. */
+  message: Extract<ChatMessage, { role: 'assistant' }>;
+};
+
+export interface LLM {
+  provider: ProviderName;
+  model: string;
+  /** Rough budget (characters) for source text in one request. Groq's free tier caps a request at ~8k tokens. */
+  contextChars: number;
+  chat(req: ChatRequest): Promise<ChatResponse>;
+}
+
+// ---------- Provider selection ----------
+
+const PROVIDERS: Record<ProviderName, { keyVar: string; baseUrl?: string; defaultModel: string; contextChars: number }> = {
+  claude: { keyVar: 'ANTHROPIC_API_KEY', defaultModel: 'claude-opus-5-5', contextChars: 80000 },
+  groq: { keyVar: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'openai/gpt-oss-120b', contextChars: 13000 },
+  openai: { keyVar: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-5', contextChars: 60000 },
+};
+
+const ALIASES: Record<string, ProviderName> = {
+  claude: 'claude', anthropic: 'claude',
+  groq: 'groq',
+  openai: 'openai', 'openai-compatible': 'openai',
+};
+
+function hasKey(p: ProviderName): boolean {
+  const k = process.env[PROVIDERS[p].keyVar]?.trim() ?? '';
+  if (!k || k.includes('...')) return false; // empty or the .env.example placeholder
+  if (p === 'claude') return k.startsWith('sk-ant-') && k.length > 40;
+  return k.length > 20;
+}
+
+/**
+ * Which LLM to use, or null for Olostep-only mode.
+ * LLM_PROVIDER=groq|claude|openai|none forces one (AGENT_MODE=olostep also means none).
+ * Otherwise: the first of groq, claude, openai that has a real key.
+ */
+export function providerName(): ProviderName | null {
+  if (process.env.AGENT_MODE === 'olostep') return null;
+  const forced = (process.env.LLM_PROVIDER ?? (process.env.AGENT_MODE === 'claude' ? 'claude' : '')).trim().toLowerCase();
+  if (forced === 'none' || forced === 'olostep') return null;
+  if (forced) {
+    const p = ALIASES[forced];
+    if (!p) throw new Error(`Unknown LLM_PROVIDER "${forced}". Use groq, claude, openai or none.`);
+    return hasKey(p) ? p : null;
+  }
+  return (['groq', 'claude', 'openai'] as ProviderName[]).find(hasKey) ?? null;
+}
+
+export function getLLM(): LLM | null {
+  const p = providerName();
+  if (!p) return null;
+  const cfg = PROVIDERS[p];
+  const model = process.env.LLM_MODEL?.trim() || (p === 'claude' ? process.env.ANTHROPIC_MODEL : undefined) || cfg.defaultModel;
+  const contextChars = Number(process.env.LLM_CONTEXT_CHARS) || cfg.contextChars;
+  if (p === 'claude') return new ClaudeLLM(model, contextChars);
+  const baseUrl = (process.env.LLM_BASE_URL?.trim() || cfg.baseUrl)!.replace(/\/$/, '');
+  return new OpenAICompatLLM(p, model, baseUrl, process.env[cfg.keyVar]!.trim(), contextChars);
+}
+
+export function providerLabel(p: ProviderName | null): string {
+  return p === 'claude' ? 'Claude' : p === 'groq' ? 'Groq' : p === 'openai' ? 'OpenAI-compatible LLM' : 'Olostep only';
+}
+
+// ---------- Claude (Anthropic SDK) ----------
+
+type AMsg = Anthropic.Beta.Messages.BetaMessageParam;
+
+class ClaudeLLM implements LLM {
+  provider = 'claude' as const;
+  private client = new Anthropic(); // reads ANTHROPIC_API_KEY
+  private effort = (process.env.AGENT_EFFORT ?? 'medium') as 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+  constructor(public model: string, public contextChars: number) {}
+
+  async chat(req: ChatRequest): Promise<ChatResponse> {
+    const messages: AMsg[] = req.messages.map((m): AMsg => {
+      if (m.role === 'user') return { role: 'user', content: m.content };
+      if (m.role === 'assistant') {
+        if (m.raw) return { role: 'assistant', content: m.raw as any }; // echo thinking blocks unchanged
+        const content: any[] = [];
+        if (m.text) content.push({ type: 'text', text: m.text });
+        for (const t of m.toolCalls) content.push({ type: 'tool_use', id: t.id, name: t.name, input: t.input });
+        return { role: 'assistant', content };
+      }
+      return {
+        role: 'user',
+        content: m.results.map((r) => ({ type: 'tool_result' as const, tool_use_id: r.id, content: r.content, is_error: !!r.isError })),
+      };
+    });
+
+    const system = req.json ? `${req.system}\n\nReply with one JSON object only, no prose and no code fences.` : req.system;
+    const response = await this.client.beta.messages.create({
+      model: this.model,
+      max_tokens: req.maxTokens ?? 16000,
+      system,
+      ...(req.tools?.length
+        ? {
+            tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as any })),
+            tool_choice: { type: req.toolChoice ?? 'auto' } as any,
+          }
+        : {}),
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: this.effort },
+      // If a safety classifier declines, the API re-runs the turn on a fallback model.
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      messages,
+    } as any);
+
+    const blocks = response.content as any[];
+    const text = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+    const thinking = blocks.filter((b) => b.type === 'thinking' && b.thinking).map((b) => b.thinking).join('\n').trim();
+    const toolCalls: ToolCall[] = blocks.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input ?? {} }));
+    return {
+      text,
+      toolCalls,
+      thinking: thinking || undefined,
+      refused: response.stop_reason === 'refusal',
+      message: { role: 'assistant', text, toolCalls, raw: response.content },
+    };
+  }
+}
+
+// ---------- OpenAI-compatible (Groq, OpenAI, ...) ----------
+
+class OpenAICompatLLM implements LLM {
+  constructor(public provider: ProviderName, public model: string, private baseUrl: string, private apiKey: string, public contextChars: number) {}
+
+  async chat(req: ChatRequest): Promise<ChatResponse> {
+    const messages: any[] = [{ role: 'system', content: req.system }];
+    for (const m of req.messages) {
+      if (m.role === 'user') messages.push({ role: 'user', content: m.content });
+      else if (m.role === 'assistant') {
+        messages.push({
+          role: 'assistant',
+          content: m.text || null,
+          ...(m.toolCalls.length
+            ? { tool_calls: m.toolCalls.map((t) => ({ id: t.id, type: 'function', function: { name: t.name, arguments: JSON.stringify(t.input) } })) }
+            : {}),
+        });
+      } else {
+        for (const r of m.results) messages.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `ERROR: ${r.content}` : r.content });
+      }
+    }
+
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages,
+      max_tokens: req.maxTokens ?? 8000,
+    };
+    if (req.tools?.length) {
+      body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
+      body.tool_choice = req.toolChoice ?? 'auto';
+    }
+    if (req.json) body.response_format = { type: 'json_object' };
+
+    const j = await this.post(body);
+    const choice = j?.choices?.[0] ?? {};
+    const msg = choice.message ?? {};
+    const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((tc: any, i: number) => ({
+      id: tc.id ?? `call_${i}`,
+      name: tc.function?.name,
+      input: safeJson(tc.function?.arguments),
+    }));
+    const text = String(msg.content ?? '').trim();
+    const thinking = typeof msg.reasoning === 'string' ? msg.reasoning : typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined;
+    return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
+  }
+
+  private async post(body: Record<string, unknown>, tries = 6): Promise<any> {
+    for (let i = 0; ; i++) {
+      const res = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${this.apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) return res.json();
+      const text = await res.text();
+      const retryable = res.status === 429 || res.status >= 500; // 429 = per-minute token limit on Groq's free tier
+      if (!retryable || i >= tries - 1) throw new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`);
+      const wait = Number(res.headers.get('retry-after')) * 1000 || 1000 * 2 ** i;
+      await new Promise((r) => setTimeout(r, Math.min(wait, 30000)));
+    }
+  }
+}
+
+function safeJson(s: unknown): Record<string, any> {
+  if (s && typeof s === 'object') return s as Record<string, any>;
+  try { return JSON.parse(String(s ?? '{}')) ?? {}; } catch { return {}; }
+}
+
+/** Parse a JSON object out of model text (tolerates code fences and leading prose). */
+export function parseJsonObject(text: string): any {
+  const t = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
+  return null;
+}
