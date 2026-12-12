@@ -16,7 +16,8 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 
 export function planFor(plans: Plan[], idea: Idea): Plan | null {
   const t = norm(idea.title);
-  return plans.find(p => { const i = norm(p.idea); return i.includes(t) || t.includes(i); }) ?? null;
+  if (!t) return null;
+  return plans.find(p => { const i = norm(p.idea); return !!i && (i.includes(t) || t.includes(i)); }) ?? null;
 }
 
 export function sectionsFor(s: StrategyFinal['strategy'], sourceCount: number): { id: string; label: string }[] {

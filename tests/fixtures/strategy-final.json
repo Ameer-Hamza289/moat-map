@@ -1,0 +1,162 @@
+{
+  "type": "final",
+  "text": "# Strategy brief: Cal.com\n\nCal.com is the open-source scheduling platform. Its rivals compete on price per seat and on built-in video, while customers of Calendly and SavvyCal complain about per-seat pricing jumps and weak team routing [3][7].\n\n## Ranked ideas\n\n1. **Publish a flat team price** (score 12) [2][3][8]\n2. **Ship round-robin routing on the free team tier** (score 10) [7][9]\n3. **One-click Calendly import** (score 8) [3][10]\n\n## Sources\n\n1. https://cal.com/pricing\n2. https://calendly.com/pricing\n3. https://www.reddit.com/r/SaaS/comments/1a2b3c/calendly_pricing_jump_for_teams/\n",
+  "sources": [
+    "https://cal.com/pricing",
+    "https://calendly.com/pricing",
+    "https://www.reddit.com/r/SaaS/comments/1a2b3c/calendly_pricing_jump_for_teams/",
+    "https://savvycal.com/pricing",
+    "https://zcal.co/pricing",
+    "https://www.g2.com/products/calendly/reviews?qs=pros-and-cons",
+    "https://www.g2.com/products/savvycal/reviews",
+    "https://calendly.com/blog/routing-forms",
+    "https://news.ycombinator.com/item?id=41234567",
+    "https://www.reddit.com/r/startups/comments/9x8y7z/switching_off_calendly/",
+    "https://savvycal.com/changelog",
+    "https://www.capterra.com/p/180797/zcal/reviews/"
+  ],
+  "credits": 118,
+  "steps": 34,
+  "strategy": {
+    "profile": {
+      "name": "Cal.com",
+      "one_liner": "Open-source scheduling infrastructure for individuals, teams and platforms.",
+      "category": "Scheduling",
+      "audience": "Developers, startups and sales teams",
+      "key_features": ["Booking pages", "Round-robin", "Embeds", "Self-hosting", "API"],
+      "pricing": "Free for individuals; Teams $15/user/mo; Enterprise custom",
+      "differentiators": ["Open source", "Self-hostable", "Developer API"],
+      "sources": [1]
+    },
+    "competitors": [
+      {
+        "name": "Calendly",
+        "website": "https://calendly.com",
+        "why": "Market leader in booking links",
+        "positioning": "The default scheduling link for sales and recruiting teams.",
+        "key_features": ["Routing forms", "Workflows", "Salesforce sync"],
+        "pricing": "Standard $10/seat/mo; Teams $16/seat/mo; Enterprise from $15k/yr",
+        "recent_launches": [{ "what": "Routing forms with lead qualification", "when": "Oct 2026", "source": 8 }],
+        "strengths": ["Brand recognition", "Deep CRM integrations"],
+        "weaknesses": ["Price jumps sharply for teams", "Routing locked to the Teams plan"],
+        "sources": [2, 6, 8]
+      },
+      {
+        "name": "SavvyCal",
+        "website": "https://savvycal.com",
+        "why": "Recipient-friendly scheduling",
+        "positioning": "Scheduling that respects the invitee's calendar overlay.",
+        "key_features": ["Calendar overlay", "Ranked availability", "Personal links"],
+        "pricing": "Basic $12/user/mo; Premium $20/user/mo",
+        "recent_launches": [{ "what": "Team scheduling links", "when": "Nov 2026", "source": 11 }],
+        "strengths": ["Invitee experience", "Polished UI"],
+        "weaknesses": ["No free tier", "Thin team routing"],
+        "sources": [4, 7, 11]
+      },
+      {
+        "name": "Zcal",
+        "website": "https://zcal.co",
+        "why": "Free alternative with video",
+        "positioning": "Free scheduling with a built-in video room.",
+        "key_features": ["Free plan", "Built-in video", "Polls"],
+        "pricing": "Free; Pro $8/user/mo",
+        "recent_launches": [],
+        "strengths": ["Generous free plan"],
+        "weaknesses": ["Few integrations", "Slow support"],
+        "sources": [5, 12]
+      }
+    ],
+    "analysis": {
+      "summary": "Teams are leaving Calendly over per-seat price jumps, and no rival offers routing on a free or flat-priced team plan. Cal.com can win that switch with one clear team price and an import path.",
+      "feature_gaps": [
+        { "gap": "Round-robin routing without a paid team plan", "who_has_it": ["Calendly (Teams only)"], "evidence": [2, 8] },
+        { "gap": "Invitee calendar overlay", "who_has_it": ["SavvyCal"], "evidence": [4, 7] }
+      ],
+      "switching_opportunities": [
+        { "from": "Calendly", "pain": "Team plan costs jump from $10 to $16 per seat once routing is needed", "pitch": "Routing included, one flat team price", "evidence": [3, 6, 10] },
+        { "from": "Zcal", "pain": "Support replies take days and integrations are missing", "pitch": "Open API and same-day community support", "evidence": [12] }
+      ],
+      "pricing_opportunities": [
+        { "insight": "Every rival charges per seat; a flat price for teams up to 10 would undercut Calendly Teams by about 40%", "evidence": [1, 2, 4] }
+      ],
+      "ideas": [
+        { "title": "Ship round-robin routing on the free team tier", "description": "Let small teams route bookings without upgrading.", "rationale": "Routing is the feature that forces Calendly users onto the $16 plan.", "evidence": [7, 9], "impact": 5, "effort": 3, "confidence": 4, "score": 6.7 },
+        { "title": "Publish a flat team price", "description": "One price for teams up to 10 seats.", "rationale": "Per-seat jumps are the top complaint in Reddit threads about Calendly.", "evidence": [2, 3, 8], "impact": 4, "effort": 1, "confidence": 3, "score": 12 },
+        { "title": "One-click Calendly import", "description": "Import event types and availability from a Calendly link.", "rationale": "Switchers cite setup time as the reason they stay.", "evidence": [3, 10], "impact": 4, "effort": 2, "confidence": 4, "score": 8 },
+        { "title": "Add an invitee calendar overlay", "description": "Show invitees their own calendar next to open slots.", "rationale": "SavvyCal's most praised feature in reviews.", "evidence": [4, 7], "impact": 3, "effort": 4, "confidence": 3, "score": 2.3 },
+        { "title": "Same-day support for paid teams", "description": "A 4-hour reply target on the Teams plan.", "rationale": "Zcal reviewers complain about slow support.", "evidence": [12], "impact": 2, "effort": 2, "confidence": 3, "score": 3 }
+      ]
+    },
+    "plans": [
+      {
+        "idea": "Publish a flat team price",
+        "goal": "Convert Calendly team switchers with a simpler price.",
+        "phases": [
+          { "name": "Model the price", "duration": "1 week", "steps": ["Pull seat distribution of current teams", "Pick a flat price that keeps ARPU"] },
+          { "name": "Launch", "duration": "2 weeks", "steps": ["Update the pricing page", "Email teams on the old plan"] }
+        ],
+        "bottlenecks": [{ "bottleneck": "Revenue loss on large teams", "solution": "Cap the flat price at 10 seats" }],
+        "success_metrics": ["Team plan signups +25% in 30 days", "No drop in ARPU"],
+        "first_week": ["Export seat counts per team", "Draft two price options"]
+      },
+      {
+        "idea": "Ship round-robin routing on the free team tier",
+        "goal": "Remove the reason teams upgrade elsewhere.",
+        "phases": [
+          { "name": "Gate review", "duration": "3 days", "steps": ["List routing features behind the paywall"] },
+          { "name": "Release", "duration": "2 weeks", "steps": ["Move basic round-robin to free", "Keep weighted routing paid"] }
+        ],
+        "bottlenecks": [{ "bottleneck": "Paid plan cannibalization", "solution": "Keep weighted and attribute routing on Teams" }],
+        "success_metrics": ["Free teams using routing", "Free-to-paid conversion steady"],
+        "first_week": ["Audit feature flags", "Write the changelog post"]
+      },
+      {
+        "idea": "One-click Calendly import",
+        "goal": "Cut switching time to under five minutes.",
+        "phases": [
+          { "name": "Importer", "duration": "2 weeks", "steps": ["Parse public Calendly event pages", "Map event types and durations"] }
+        ],
+        "bottlenecks": [{ "bottleneck": "Calendly page markup changes", "solution": "Fall back to manual entry with prefilled fields" }],
+        "success_metrics": ["Imports per week", "Time to first booking"],
+        "first_week": ["Prototype the parser on 20 public pages"]
+      }
+    ],
+    "changes": [
+      "**SavvyCal** pricing changed: $10, $18 → $12, $20 (\"Basic $12/user/mo; Premium $20/user/mo\")",
+      "**Calendly** launched: Routing forms with lead qualification (https://calendly.com/blog/routing-forms)",
+      "No longer in the top competitors: Doodle"
+    ],
+    "cost": {
+      "runId": "fixture-cal-com",
+      "ms": 161000,
+      "credits": 118,
+      "creditCap": 200,
+      "olostepCalls": 41,
+      "cachedCalls": 6,
+      "llmCalls": 9,
+      "inTokens": 84210,
+      "outTokens": 9120,
+      "llmRetries": 0,
+      "schema": { "checked": 9, "valid": 9, "repaired": 1 },
+      "injectionFlags": 0,
+      "usd": { "olostep": 0.12, "llm": 0.31, "total": 0.43 },
+      "byStep": [],
+      "byModel": []
+    },
+    "quality": {
+      "proposed": 13,
+      "kept": 10,
+      "dropped": 3,
+      "badRefs": 2,
+      "refs": 31,
+      "complaints": 14,
+      "threads": 9,
+      "sources": 12,
+      "competitors": 3,
+      "plans": 3,
+      "degraded": [],
+      "resumedFrom": null
+    },
+    "trace": null
+  }
+}

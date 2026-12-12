@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckIcon, CopyIcon, DownloadIcon, Loader2Icon, SearchIcon, SquareIcon, XIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
+import type { StrategyFinal } from '@/lib/strategy';
+import Brief from './analyze/Brief';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -254,8 +256,10 @@ export default function ResearchApp({ examples, compareExamples, strategyExample
 
       {error && <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</div>}
 
-      {final && (
-        <div className={isStrategy ? 'grid gap-5' : 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]'}>
+      {final && isStrategy && <Brief final={final as StrategyFinal} onCopy={copyReport} onDownload={download} copied={reportCopied} />}
+
+      {final && !isStrategy && (
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0 space-y-4">
             {final.reports && (
               <Tabs value={String(tab)} onValueChange={(v) => { setTab(Number(v)); setEmail(null); }}>

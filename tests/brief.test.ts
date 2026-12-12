@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { sourceFor, rankIdeas, planFor, sectionsFor } from '../app/analyze/brief-data';
+import fixture from './fixtures/strategy-final.json';
 
 const idea = (title: string, score: number) => ({ title, description: '', rationale: '', evidence: [], impact: 1, effort: 1, confidence: 1, score });
 const strat = (o: any = {}) => ({ competitors: [], changes: [], analysis: { summary: 's', ideas: [idea('a', 1)], feature_gaps: [], switching_opportunities: [], pricing_opportunities: [] }, ...o }) as any;
@@ -32,6 +33,10 @@ describe('planFor', () => {
   const plans = [{ idea: 'same-day support on the team plan' }] as any;
   it('matches loosely', () => expect(planFor(plans, idea('Same-day support', 1))).toBe(plans[0]));
   it('null for unrelated', () => expect(planFor(plans, idea('Dark mode', 1))).toBeNull());
+  it('null when either side is empty', () => {
+    expect(planFor(plans, idea('  ', 1))).toBeNull();
+    expect(planFor([{ idea: '' }] as any, idea('Dark mode', 1))).toBeNull();
+  });
 });
 
 describe('sectionsFor', () => {
@@ -44,5 +49,24 @@ describe('sectionsFor', () => {
       { id: 'market', label: 'Market' }, { id: 'competitors', label: 'Competitors' },
       { id: 'changes', label: 'Changes' }, { id: 'sources', label: 'Sources' },
     ]);
+  });
+});
+
+describe('strategy-final fixture', () => {
+  const f = fixture as any;
+  const s = f.strategy;
+  it('has no dangling citations', () => {
+    const a = s.analysis;
+    const cites: number[] = [
+      ...s.profile.sources,
+      ...s.competitors.flatMap((c: any) => [...c.sources, ...c.recent_launches.map((l: any) => l.source).filter((n: any) => n != null)]),
+      ...[...a.feature_gaps, ...a.switching_opportunities, ...a.pricing_opportunities, ...a.ideas].flatMap((x: any) => x.evidence),
+    ];
+    expect(cites.length).toBeGreaterThan(20);
+    for (const n of cites) expect(sourceFor(f.sources, n), `citation ${n}`).not.toBeNull();
+  });
+  it('fills every section and gives the top three ideas a plan', () => {
+    expect(sectionsFor(s, f.sources.length).map(x => x.id)).toEqual(['summary', 'ideas', 'market', 'competitors', 'changes', 'sources']);
+    expect(rankIdeas(s.analysis.ideas).slice(0, 3).every((i: any) => planFor(s.plans, i))).toBe(true);
   });
 });
