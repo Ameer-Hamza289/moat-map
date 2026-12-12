@@ -1,0 +1,46 @@
+import type { Step } from './run-view';
+import { rankIdeas } from './brief-data';
+
+export type TurnKind = 'strategy' | 'one' | 'compare' | 'followup';
+export type Turn = {
+  id: string; kind: TurnKind; text: string; b?: string; // b: second company for compare
+  steps: Step[]; final: any | null; error: string | null;
+  credits: number; startedAt: number; elapsedMs: number; running: boolean; collapsed: boolean;
+};
+
+export const subjectOf = (turns: Turn[]): string => turns[0]?.text ?? '';
+
+const HEAD = '\n\nContext from this conversation (research the live web to answer; cite sources):\n';
+
+export function buildFollowUpGoal(turns: Turn[], question: string, max = 4000): string {
+  const first = turns[0];
+  const st = first?.final?.strategy;
+  const fixed: string[] = []; // company, competitors, ideas (kept longest)
+  let summary = '';
+  if (st) {
+    fixed.push(`Company: ${st.profile.name}`);
+    summary = st.analysis.summary ?? '';
+    fixed.push(`Competitors: ${st.competitors.map((c: any) => `${c.name} (${c.pricing})`).join('; ')}`);
+    fixed.push(`Top ideas: ${rankIdeas(st.analysis.ideas).slice(0, 3).map((i, n) => `${n + 1}. ${i.title}`).join('; ')}`);
+  } else if (first?.final?.text) {
+    summary = String(first.final.text).trim();
+    fixed.push(`Company: ${first.kind === 'compare' ? `${first.text} vs ${first.b}` : first.text}`);
+  }
+  const earlier = turns.slice(1).filter(t => t.kind === 'followup' && t.final?.text).slice(-2)
+    .map(t => String(t.final.text).trim());
+
+  const build = (earlierCap: number, summaryCap: number) => [
+    fixed[0],
+    summary && `Summary: ${summary.slice(0, summaryCap)}`,
+    ...fixed.slice(1),
+    ...earlier.map(e => e && earlierCap > 0 ? `Earlier answer: ${e.slice(0, earlierCap)}` : '').filter(Boolean),
+  ].filter(Boolean).join('\n');
+
+  const budget = max - question.length - HEAD.length;
+  if (budget <= 0 || !fixed.length) return question.slice(0, max);
+  // trim order: earlier answers, then summary, then the rest
+  let ctx = build(800, summary.length);
+  for (const cap of [400, 150, 0]) if (ctx.length > budget) ctx = build(cap, summary.length);
+  for (const cap of [300, 100, 0]) if (ctx.length > budget) ctx = build(0, cap);
+  return question + HEAD + ctx.slice(0, budget);
+}
