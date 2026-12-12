@@ -20,6 +20,18 @@ describe('Run ledger', () => {
     expect(r.usd.total).toBeCloseTo(olostepUsd(16) + llmUsd('openai/gpt-oss-120b', 1000, 500), 4);
   });
 
+  it('counts one step\'s credits exactly while another step spends in parallel', async () => {
+    const run = new Run('test', 'x', 100);
+    const before = run.credits;
+    await Promise.all([
+      run.step('complaints', async () => recordSpan({ kind: 'olostep', endpoint: '/searches', credits: 20, cached: false, ms: 1, ok: true })),
+      run.step('history', async () => { for (let i = 0; i < 6; i++) recordSpan({ kind: 'olostep', endpoint: '/scrapes', credits: 1, cached: false, ms: 1, ok: true }); }),
+    ]);
+    expect(run.credits - before).toBe(26); // a before/after difference mixes both steps
+    expect(run.stepCredits('complaints')).toBe(20);
+    expect(run.stepCredits('history')).toBe(6);
+  });
+
   it('ignores spans recorded outside a run', () => {
     expect(() => recordSpan({ kind: 'olostep', endpoint: '/maps', credits: 1, cached: false, ms: 1, ok: true })).not.toThrow();
   });

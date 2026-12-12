@@ -13,7 +13,7 @@ import type { AgentEvent } from './agent';
 import { getLLM, parseJsonObject, providerLabel, LLMUnavailableError, type LLM } from './llm';
 import { fence, sanitizeJson, UNTRUSTED_POLICY } from './guard';
 import { attribute, canonicalTheme, complaintPassages, painMatrix, renderPainTable, THEMES, verifyQuote } from './voice';
-import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, MOCK, type SearchHit } from './olostep';
+import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, MOCK, CREDITS, type SearchHit } from './olostep';
 import { Run, type CostReport } from './telemetry';
 import { validate, ProfileSchema, CompetitorExtractSchema, ComplaintsSchema, AnalysisSchema, PlansSchema } from './schemas';
 import { normalizeUrl, nameFromHost, looksLikeUrl, matchesName, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
@@ -30,6 +30,10 @@ const TIMEMACHINE = process.env.TIMEMACHINE !== '0';
 // Archive reads are slow (each Wayback scrape can retry up to 3 x 90 s): past this, a competitor's history is skipped
 // so the run still finishes inside the route's 300 s limit.
 const HISTORY_MS = Number(process.env.TIMEMACHINE_TIMEOUT_MS ?? 90_000);
+// Credits the gathering stages (competitors, time machine, complaints) leave unspent, so the analysis and the plans
+// can always finish: if the LLM is rate-limited they fall back to Olostep Answers (20 credits each). Without this,
+// runs spent ~240 of 250 on gathering and then failed on the fallback with "credit budget reached".
+const FINISH_RESERVE = Number(process.env.STRATEGY_FINISH_RESERVE ?? 2 * CREDITS.answer);
 
 type Src = { n: number; url: string; title: string };
 export type Profile = { name: string; one_liner: string; category: string; audience: string; key_features: string[]; pricing: string; differentiators: string[]; sources: number[] };
@@ -161,6 +165,8 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     return sources.length;
   };
   const canSpend = (n: number) => run.canSpend(n);
+  // Gathering stages stop early enough to leave FINISH_RESERVE for the analysis and plans (see FINISH_RESERVE).
+  const canGather = (n: number) => run.canSpend(n + Math.min(FINISH_RESERVE, Math.floor(run.creditCap / 4)));
   // Credits spent since a mark, from the run ledger (cache hits count as 0).
   const since = (mark: number) => run.credits - mark;
   let mark = 0;
@@ -187,6 +193,9 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       return await withLLM();
     } catch (e) {
       if (!(e instanceof LLMUnavailableError)) throw e;
+      // The Olostep fallback costs credits: if the run can't afford it, stop here with a clear message. Every finished
+      // stage is checkpointed, so Try again resumes from this step without paying for the earlier ones again.
+      if (!run.canSpend(CREDITS.answer)) throw new Error('The analysis service is busy right now. Try again in a minute: the run picks up where it stopped, without spending credits on the steps already done.');
       degraded.push(stage);
       return olostepOnly();
     }
@@ -299,7 +308,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       for (const c of competitors) yield { type: 'tool_call', id: `comp_${c.name}`, name: 'research_competitor', input: { url: c.website } };
       mark = run.credits;
       const d0 = degraded.length;
-      const gathered = await run.step('competitors', () => Promise.all(competitors.map((c) => gatherCompetitor(c, canSpend))));
+      const gathered = await run.step('competitors', () => Promise.all(competitors.map((c) => gatherCompetitor(c, canGather))));
       // Extraction runs on worker models, rotated (each Groq model has its own per-minute token budget).
       const extracted = await run.step('competitors', () => Promise.all(
         gathered.map(async (g, i) => {
@@ -311,7 +320,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         }),
       ));
       yield* notice(d0);
-      const perComp = Math.round(since(mark) / Math.max(extracted.length, 1));
+      const perComp = Math.round(run.stepCredits('competitors') / Math.max(extracted.length, 1));
       for (const { g, intel: c } of extracted) {
         yield {
           type: 'tool_result', id: `comp_${g.c.name}`, name: 'research_competitor',
@@ -334,7 +343,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         const empty = (note: string) => ({ competitor: c.name, website: c.website, pages: [], events: [], newPaths: null, note } as CompetitorHistory);
         let timer: ReturnType<typeof setTimeout> | undefined;
         return Promise.race([
-          competitorHistory({ name: c.name, website: c.website, pricingUrl }, { canSpend })
+          competitorHistory({ name: c.name, website: c.website, pricingUrl }, { canSpend: canGather })
             .catch((e: any) => empty(`Error: ${String(e?.message ?? e).slice(0, 120)}`)),
           new Promise<CompetitorHistory>((res) => { timer = setTimeout(() => res(empty('The web archive was too slow; skipped')), HISTORY_MS); }),
         ]).finally(() => clearTimeout(timer));
@@ -350,10 +359,10 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       mark = run.credits;
       const d0 = degraded.length;
       voice = await save('complaints', await run.step('complaints', () => llmOr('complaints',
-        () => mineComplaints(llm ? getLLM('worker', 0) : null, profile, competitors, addSource, canSpend, described),
-        () => mineComplaints(null, profile, competitors, addSource, canSpend, described))));
+        () => mineComplaints(llm ? getLLM('worker', 0) : null, profile, competitors, addSource, canGather, described),
+        () => mineComplaints(null, profile, competitors, addSource, canGather, described))));
       yield* notice(d0);
-      yield { type: 'tool_result', id: 'voice', name: 'mine_complaints', summary: `${voice.complaints.length} complaints from ${voice.threads} threads and reviews`, credits: since(mark), ok: true };
+      yield { type: 'tool_result', id: 'voice', name: 'mine_complaints', summary: `${voice.complaints.length} complaints from ${voice.threads} threads and reviews`, credits: run.stepCredits('complaints'), ok: true }; // not since(mark): the time machine spends in parallel
     }
     const vc = voice;
 
@@ -368,9 +377,12 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
         for (const e of h.events) e.n = e.kind === 'paths' ? h.newPaths?.n : byUrl.get(e.archiveUrl);
       }
       await save('history', histories);
-      for (const h of histories) {
+      // The stage's exact credits, split over the competitors (the last one takes the remainder).
+      const histCredits = run.stepCredits('history');
+      const share = Math.floor(histCredits / Math.max(histories.length, 1));
+      for (const [i, h] of histories.entries()) {
         const span = h.pages.length ? `${h.pages[0].at.slice(0, 7)} to ${h.pages.at(-1)!.at.slice(0, 7)}` : '';
-        yield { type: 'tool_result', id: `history_${h.competitor}`, name: 'site_history', summary: h.pages.length ? `${h.pages.length} archived versions, ${span}; ${h.events.length} changes` : (h.note ?? 'No history'), credits: h.pages.length + (h.newPaths ? 2 : 0), ok: h.pages.length > 0 || !!h.note?.startsWith('No archived') }; // a site never archived is a fact, not a failure
+        yield { type: 'tool_result', id: `history_${h.competitor}`, name: 'site_history', summary: h.pages.length ? `${h.pages.length} archived versions, ${span}; ${h.events.length} changes` : (h.note ?? 'No history'), credits: i === histories.length - 1 ? histCredits - share * i : share, ok: h.pages.length > 0 || !!h.note?.startsWith('No archived') }; // a site never archived is a fact, not a failure
       }
     }
 
@@ -392,7 +404,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     }
     const critic = critiqueAnalysis(raw, new Set(sources.map((s) => s.n)));
     const analysis = critic.a;
-    yield { type: 'tool_result', id: 'gaps', name: 'gap_analysis', summary: `${analysis.ideas.length} ideas, ${analysis.feature_gaps.length} feature gaps · critic: ${critic.note}`, credits: since(mark), ok: analysis.ideas.length > 0 };
+    yield { type: 'tool_result', id: 'gaps', name: 'gap_analysis', summary: `${analysis.ideas.length} ideas, ${analysis.feature_gaps.length} feature gaps · critic: ${critic.note}`, credits: run.stepCredits('gaps'), ok: analysis.ideas.length > 0 };
 
     // ---- 6. Implementation plans for the top ideas ----
     steps++;
@@ -405,7 +417,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       const d0 = degraded.length;
       plans = await save('plans', await run.step('plans', () => llmOr('plans', () => planIdeas(llm, profile, top, analysis), () => planIdeas(null, profile, top, analysis))));
       yield* notice(d0);
-      yield { type: 'tool_result', id: 'plans', name: 'plan_implementation', summary: `${plans.length} plans with ${plans.reduce((n, p) => n + p.bottlenecks.length, 0)} bottlenecks and fixes`, credits: since(mark), ok: plans.length > 0 };
+      yield { type: 'tool_result', id: 'plans', name: 'plan_implementation', summary: `${plans.length} plans with ${plans.reduce((n, p) => n + p.bottlenecks.length, 0)} bottlenecks and fixes`, credits: run.stepCredits('plans'), ok: plans.length > 0 };
     }
 
     // ---- 6b. Forecast, backtest and the prediction ledger ----
@@ -683,16 +695,15 @@ async function mineComplaints(worker: LLM | null, me: Profile, comps: Competitor
     } catch {}
   }
   const names = [me.name, ...comps.map((c) => c.name)];
-  // One Reddit search per company (VOICE_REDDIT_PER_COMPANY threads each, 0 = off): the broad searches above rank
-  // review sites first, so Reddit got ~1 page in 10 and some competitors none. ~15 + n credits per company.
-  if (REDDIT_PER_COMPANY > 0) {
-    const reddit = await Promise.all(names.map((name, i) =>
-      canSpend(15 + REDDIT_PER_COMPANY) && !(described && i === 0)
-        ? searchWeb(`${name} ${me.category || ''} reddit complaints problems`.replace(/\s+/g, ' '), { limit: REDDIT_PER_COMPANY, scrape: true, includeDomains: ['reddit.com'] }).catch(() => null)
-        : null));
-    reddit.forEach((r, i) => {
-      for (const h of r?.hits ?? []) if (h.url && !hits.some((x) => x.url === h.url)) hits.push({ ...h, n: addSource(h.url, h.title ?? `Reddit: ${names[i]}`) });
-    });
+  // Reddit: the broad searches above rank review sites first, so Reddit got ~1 page in 10. One search over every
+  // company (VOICE_REDDIT_PER_COMPANY threads each, 0 = off) costs 15 + n credits; a search per company cost ~17 each
+  // (68 of a run's ~100 complaint credits). A described startup has no public name yet, so it is left out.
+  const redditNames = names.filter((_, i) => !(described && i === 0));
+  const nReddit = REDDIT_PER_COMPANY * redditNames.length;
+  if (nReddit > 0 && canSpend(15 + nReddit)) {
+    const q = `${redditNames.map((n) => `"${n}"`).join(' OR ')} ${me.category || ''} reddit complaints problems`.replace(/\s+/g, ' ');
+    const r = await searchWeb(q, { limit: nReddit, scrape: true, includeDomains: ['reddit.com'] }).catch(() => null);
+    for (const h of r?.hits ?? []) if (h.url && !hits.some((x) => x.url === h.url)) hits.push({ ...h, n: addSource(h.url, h.title ?? 'Reddit discussion') });
   }
   const stats: VoiceStats = { proposed: 0, verified: 0, unverified: 0, unattributed: 0, covered: 0, companies: names.length };
   if (!hits.length) return { complaints: [], threads: 0, stats };

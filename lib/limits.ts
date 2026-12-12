@@ -179,7 +179,9 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
         failed = true;
         throw e;
       } finally {
-        const spent = Math.max(toolCredits, finalCredits ?? 0);
+        // The final event carries the run ledger's exact total. Step events are only summed when the run stopped before
+        // it (a step's figure can overlap another step that ran in parallel, so their sum can overstate the spend).
+        const spent = finalCredits ?? toolCredits;
         if (spent > 0) {
           const ttl = 2 * 86400;
           // The global cap always counts real spend, so failing runs can't drain the account unnoticed.
