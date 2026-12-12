@@ -107,11 +107,21 @@ export function getLLM(tier: Tier = 'main', slot = 0): LLM | null {
   const p = providerName();
   if (!p) return null;
   const primary = buildLLM(p, tier, slot, true);
-  // Backups: every other provider that has a key, in a fixed order. LLM_FAILOVER=off disables them.
-  const backups = process.env.LLM_FAILOVER === 'off'
-    ? []
-    : (['groq', 'claude', 'openai'] as ProviderName[]).filter((b) => b !== p && hasKey(b)).map((b) => buildLLM(b, tier, slot, false));
-  return new FailoverLLM([primary, ...backups]);
+  if (process.env.LLM_FAILOVER === 'off') return new FailoverLLM([primary]);
+  // Backups: first the provider's other models (rate limits are per model, so a model out of daily
+  // tokens doesn't mean the provider is down), then every other provider that has a key.
+  const siblings = [...new Set([buildLLM(p, 'main', 0, true).model, ...[0, 1, 2].map((s) => buildLLM(p, 'worker', s, true).model)])]
+    .filter((m) => m !== primary.model)
+    .map((m) => withModel(primary, m));
+  const backups = (['groq', 'claude', 'openai'] as ProviderName[]).filter((b) => b !== p && hasKey(b)).map((b) => buildLLM(b, tier, slot, false));
+  return new FailoverLLM([primary, ...siblings, ...backups]);
+}
+
+/** The same provider and settings with another model. */
+function withModel(l: LLM, model: string): LLM {
+  if (l instanceof ClaudeLLM) return new ClaudeLLM(model, l.contextChars);
+  const o = l as OpenAICompatLLM;
+  return new OpenAICompatLLM(o.provider, model, o.baseUrl, o.apiKey, o.contextChars);
 }
 
 /** One provider's model for a tier. Env overrides (LLM_MODEL, LLM_WORKER_MODELS, LLM_BASE_URL...) apply to the primary only. */
@@ -150,10 +160,7 @@ export function isUnavailable(e: any): boolean {
 const CIRCUIT_MS = Number(process.env.LLM_CIRCUIT_MS ?? 60000);
 // Provider -> time until which it is considered down. Shared by every LLM instance in the process,
 // so after one outage the other parallel calls skip that provider instead of each waiting out retries.
-// A 429 is a per-model limit on Groq (each model has its own token budget), so it opens a circuit for that model only;
-// outages (5xx, auth, network) open it for the whole provider.
-const downUntil = new Map<string, number>();
-const isDown = (l: LLM) => Math.max(downUntil.get(l.provider) ?? 0, downUntil.get(`${l.provider}:${l.model}`) ?? 0) > Date.now();
+const downUntil = new Map<string, number>(); // key: provider, or provider:model for a per-model rate limit
 
 /** Test hook. */
 export function resetCircuits() { downUntil.clear(); }
@@ -168,15 +175,16 @@ class FailoverLLM implements LLM {
   async chat(req: ChatRequest): Promise<ChatResponse> {
     const causes: string[] = [];
     for (const llm of this.chain) {
-      if (isDown(llm)) { causes.push(`${llm.provider} (${llm.model}): circuit open`); continue; }
+      const key = `${llm.provider}:${llm.model}`;
+      if (Math.max(downUntil.get(llm.provider) ?? 0, downUntil.get(key) ?? 0) > Date.now()) { causes.push(`${key}: circuit open`); continue; }
       try {
         const res = await llm.chat(req);
         downUntil.delete(llm.provider);
-        downUntil.delete(`${llm.provider}:${llm.model}`);
         return res;
       } catch (e: any) {
         if (!isUnavailable(e)) throw e;
-        downUntil.set(Number(e?.status) === 429 ? `${llm.provider}:${llm.model}` : llm.provider, Date.now() + CIRCUIT_MS);
+        // A 429 is that model's quota: try the provider's other models. Anything else: the provider is down.
+        downUntil.set(Number(e?.status) === 429 ? key : llm.provider, Date.now() + CIRCUIT_MS);
         causes.push(`${llm.provider}: ${String(e?.message ?? e).slice(0, 400)}`);
       }
     }
@@ -259,7 +267,7 @@ class ClaudeLLM implements LLM {
 // ---------- OpenAI-compatible (Groq, OpenAI, ...) ----------
 
 class OpenAICompatLLM implements LLM {
-  constructor(public provider: ProviderName, public model: string, private baseUrl: string, private apiKey: string, public contextChars: number) {}
+  constructor(public provider: ProviderName, public model: string, readonly baseUrl: string, readonly apiKey: string, public contextChars: number) {}
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
     const messages: any[] = [{ role: 'system', content: req.system }];
@@ -330,7 +338,8 @@ class OpenAICompatLLM implements LLM {
       }
       if (res.ok) return { j: await res.json(), retries: i };
       const text = await res.text();
-      const retryable = res.status === 429 || res.status >= 500; // 429 = per-minute token limit on Groq's free tier
+      // 429 = per-minute token limit on Groq's free tier; a per-day limit won't lift by waiting, so fail fast.
+      const retryable = (res.status === 429 && !/per day|TPD|RPD/i.test(text)) || res.status >= 500;
       if (!retryable || i >= tries - 1) throw Object.assign(new Error(`${providerLabel(this.provider)} ${res.status}: ${text.slice(0, 300)}`), { retries: i, status: res.status });
       const wait = Number(res.headers.get('retry-after')) * 1000 || RETRY_BASE_MS * 2 ** i;
       await new Promise((r) => setTimeout(r, Math.min(wait, 30000)));

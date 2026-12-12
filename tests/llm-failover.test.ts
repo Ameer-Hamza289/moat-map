@@ -2,15 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ok = (text: string) => new Response(JSON.stringify({ choices: [{ message: { content: text } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }), { status: 200 });
 
-async function llmWith(fetchImpl: (url: string) => Response | Promise<Response>) {
+async function llmWith(fetchImpl: (url: string, init?: any) => Response | Promise<Response>, tries = '1') {
   vi.resetModules();
   vi.stubEnv('LLM_PROVIDER', 'groq');
   vi.stubEnv('GROQ_API_KEY', 'gsk_test_key_long_enough_123');
   vi.stubEnv('OPENAI_API_KEY', 'sk-test-key-long-enough-1234567');
   vi.stubEnv('ANTHROPIC_API_KEY', '');
-  vi.stubEnv('LLM_TRIES', '1');
+  vi.stubEnv('LLM_TRIES', tries);
   vi.stubEnv('LLM_RETRY_BASE_MS', '1');
-  const fetchMock = vi.fn((url: string) => fetchImpl(url));
+  const fetchMock = vi.fn((url: string, init?: any) => fetchImpl(url, init));
   vi.stubGlobal('fetch', fetchMock);
   const mod = await import('../lib/llm');
   mod.resetCircuits();
@@ -28,16 +28,6 @@ describe('LLM failover', () => {
     expect((await llm.chat(req)).text).toBe('from openai');
     const groqCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes('groq')).length;
     expect(groqCalls).toBe(1); // second call skipped Groq: circuit open
-  });
-
-  it('a 429 on one Groq model does not block another Groq model', async () => {
-    const { getLLM, fetchMock } = await llmWith(() => ok(''));
-    fetchMock.mockImplementation(async (_url: string, init?: any) => (String(init?.body ?? '').includes('gpt-oss-120b') ? new Response('Rate limit reached: tokens per day (TPD)', { status: 429 }) : ok('from the other model')) as any);
-    vi.stubEnv('OPENAI_API_KEY', '');
-    const main = getLLM('main')!, judge = getLLM('judge')!;
-    expect(main.model).not.toBe(judge.model);
-    await expect(main.chat(req)).rejects.toThrow();
-    expect((await judge.chat(req)).text).toBe('from the other model');
   });
 
   it('does not fail over on a bad request (the request is the problem)', async () => {
@@ -59,5 +49,16 @@ describe('LLM failover', () => {
     expect(isUnavailable({ status: 413 })).toBe(false);
     expect(isUnavailable(new Error('Groq: timeout after 120000 ms'))).toBe(true);
     expect(isUnavailable(new Error('json_validate_failed'))).toBe(false);
+  });
+
+  it('a model out of daily tokens fails fast and hands over to the same provider\'s other model', async () => {
+    const daily = new Response('{"error":{"message":"Rate limit reached ... tokens per day (TPD): Limit 200000"}}', { status: 429 });
+    const { llm, fetchMock } = await llmWith((url, init) => {
+      const model = JSON.parse(init?.body ?? '{}').model;
+      return url.includes('groq') && model === 'openai/gpt-oss-120b' ? daily.clone() : ok(`from ${model}`);
+    }, '4');
+    expect((await llm.chat(req)).text).toBe('from openai/gpt-oss-20b');
+    const calls = fetchMock.mock.calls.map(([u, i]) => `${String(u).includes('groq') ? 'groq' : 'openai'}:${JSON.parse(i.body).model}`);
+    expect(calls).toEqual(['groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b']); // no retries on a daily limit, no other provider
   });
 });

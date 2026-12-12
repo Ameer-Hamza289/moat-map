@@ -1,7 +1,7 @@
 'use client';
 // The /analyze conversation: one block per turn (your line, the run, the result). Presentational, so it server-renders in tests.
 import type { ReactNode } from 'react';
-import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
+import { CheckIcon, CopyIcon, DownloadIcon, NotebookPenIcon as NotionIcon } from 'lucide-react';
 import type { StrategyFinal } from '@/lib/strategy';
 import { Message, MessageContent, MessageResponse, MessageActions, MessageAction } from '@/components/ai-elements/message';
 import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai-elements/sources';
@@ -14,6 +14,23 @@ const mono = 'font-[family-name:var(--font-mono)]';
 const rule = 'border-[#0B3A5E]/10';
 const muted = 'text-[#0A1F33]/55';
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D9BF0]';
+
+export type NotionState = { id: string; state: 'busy' | 'done' | 'error'; url?: string; error?: string };
+
+/** "Send to Notion" plus its result for this turn: a link to the new page, or the error. */
+export function NotionButton({ state, onClick, className = '' }: { state: NotionState | null; onClick(): void; className?: string }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <button type="button" onClick={onClick} disabled={state?.state === 'busy'} className={`${className} disabled:opacity-50`}>
+        <NotionIcon className="size-3.5" />{state?.state === 'busy' ? 'Sending…' : 'Send to Notion'}
+      </button>
+      <span aria-live="polite" className="text-xs">
+        {state?.state === 'done' && <a href={state.url} target="_blank" rel="noopener noreferrer" className="text-[#0B6DB7] hover:underline">Open in Notion ↗</a>}
+        {state?.state === 'error' && <span className="text-[#B4431F]">{state.error}</span>}
+      </span>
+    </span>
+  );
+}
 
 type Report = { company: string; text: string; sources: string[] };
 
@@ -28,7 +45,8 @@ export function reportOf(t: Turn, tab: number): Report | null {
   return { company: f.meta?.company ?? t.text, text: f.text, sources: f.sources ?? [] };
 }
 
-export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null }: {
+export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null, onNotion = () => {}, notion = null }: {
+  onNotion?(t: Turn, text: string): void; notion?: NotionState | null;
   turns: Turn[]; hasLlm: boolean; onToggle(id: string): void; onRetry(id: string): void;
   onCopy?(t: Turn, text: string): void; onDownload?(t: Turn, text: string): void; copiedId?: string | null;
   tab?: number; onTab?(i: number): void; // compare tabs (only a first turn can be a compare)
@@ -64,7 +82,7 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
               />
             )}
 
-            {f && strategy && <Brief final={f as StrategyFinal} onCopy={() => onCopy(t, f.text)} onDownload={() => onDownload(t, f.text)} copied={copiedId === t.id} />}
+            {f && strategy && <Brief final={f as StrategyFinal} onCopy={() => onCopy(t, f.text)} onDownload={() => onDownload(t, f.text)} copied={copiedId === t.id} notion={<NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, f.text)} className={`${mono} inline-flex items-center gap-1.5 text-xs text-[#0A1F33]/60 hover:text-[#0A1F33] ${focus}`} />} />}
 
             {f && !strategy && (
               <div className={side ? 'grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px]' : ''}>
@@ -86,6 +104,7 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
                     <MessageActions>
                       <MessageAction label="Copy" tooltip="Copy as Markdown" onClick={() => onCopy(t, text)}>{copiedId === t.id ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}</MessageAction>
                       <MessageAction label="Download" tooltip="Download .md" onClick={() => onDownload(t, text)}><DownloadIcon className="size-4" /></MessageAction>
+                      <NotionButton state={notion?.id === t.id ? notion : null} onClick={() => onNotion(t, text)} className={`${mono} ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${muted} hover:bg-[#0A1F33]/5 hover:text-[#0A1F33] ${focus}`} />
                     </MessageActions>
                   </Message>
                   {t.kind !== 'followup' && ( // a follow-up's done line already says this

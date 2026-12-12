@@ -25,6 +25,7 @@
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.91.0",
+    "mongodb": "^7.10.0",
     "motion": "^15.0.2",
     "next": "^16.5.1",
     "postcss": "^8.5.35",

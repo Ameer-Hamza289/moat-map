@@ -9,7 +9,8 @@ export type AgentEvent =
   | { type: 'tool_call'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; id: string; name: string; summary: string; credits: number; ok: boolean }
   | { type: 'final'; text: string; sources: string[]; credits: number; steps: number }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'run'; runId: string }; // strategy runs: the id to resume from
 
 export type AgentOptions = {
   llm?: LLM;

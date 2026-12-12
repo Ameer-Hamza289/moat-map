@@ -68,7 +68,8 @@ export function normalizeUrl(s: string): string {
 }
 export function nameFromHost(url: string): string {
   const host = new URL(url).hostname.replace(/^www\./, '');
-  const base = host.split('.').slice(0, -1).join('.') || host;
+  // Drop the suffix, including two-part ones like .co.uk / .com.pk.
+  const base = host.replace(/\.(co|com|org|net|ac|gov)\.[a-z]{2}$|\.[a-z0-9-]+$/i, '') || host;
   return base.charAt(0).toUpperCase() + base.slice(1);
 }
 export const clip = (s: string | undefined, n: number) => (s ?? '').replace(/\n{3,}/g, '\n\n').slice(0, n);

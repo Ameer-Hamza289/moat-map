@@ -8,8 +8,7 @@
 //   7. Diffs against the last run for the same startup and lists what changed.
 // LLM steps run on the configured provider (Groq by default); small extraction steps use worker models.
 // With no LLM key, Olostep llm_extract and Answers do the thinking instead.
-import { promises as fs } from 'fs';
-import path from 'path';
+import { load, save as store } from './store';
 import type { AgentEvent } from './agent';
 import { getLLM, parseJsonObject, providerLabel, LLMUnavailableError, type LLM } from './llm';
 import { fence, sanitizeJson, UNTRUSTED_POLICY } from './guard';
@@ -24,7 +23,6 @@ import { competitorHistory, forecast, backtest, resolve, when, loadLedger, saveL
 const N_COMPETITORS = Number(process.env.STRATEGY_COMPETITORS ?? 3);
 const MAX_CREDITS = Number(process.env.STRATEGY_MAX_CREDITS ?? 250);
 const N_PLANS = Number(process.env.STRATEGY_PLANS ?? 3);
-const SNAPSHOT_DIR = process.env.STRATEGY_DATA_DIR ?? path.join(process.cwd(), '.data', 'strategy');
 const REDDIT_PER_COMPANY = Number(process.env.VOICE_REDDIT_PER_COMPANY ?? 2);
 const VOICE_DOMAINS = ['reddit.com', 'news.ycombinator.com', 'g2.com', 'capterra.com', 'trustpilot.com', 'producthunt.com'];
 const YEAR = new Date().getFullYear();
@@ -99,6 +97,8 @@ export type StrategyOptions = {
   maxCredits?: number;
   /** Resume a failed run from its checkpoint: completed stages are reused, not re-run (no credits spent on them). */
   resume?: string;
+  /** Who started the run (their email): a checkpoint can only be resumed by its owner. */
+  owner?: string;
   /** Test hook: throw at the start of this stage, to exercise crash handling and resume. */
   faultAt?: Stage;
 };
@@ -109,6 +109,7 @@ type OwnDoc = { n: number; key: string; md: string };
 type Voice = { complaints: Complaint[]; threads: number; stats?: VoiceStats };
 type CheckpointData = {
   runId: string;
+  owner?: string;
   input: string;
   website?: string;
   sources: Src[];
@@ -127,8 +128,10 @@ type CheckpointData = {
 
 export async function* runStrategy(input: string, opts: StrategyOptions = {}): AsyncGenerator<AgentEvent | StrategyFinal> {
   const track = opts.track ?? true;
-  const resumed = opts.resume ? await loadCheckpoint(opts.resume) : null;
-  if (opts.resume && !resumed) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
+  const found = opts.resume ? await loadCheckpoint(opts.resume) : null;
+  const resumed = found && (!found.owner || found.owner === opts.owner) ? found : null;
+  // No checkpoint (the run stopped before its first stage finished): start over if we know the startup.
+  if (opts.resume && !resumed && !input) { yield { type: 'error', message: `No checkpoint found for run ${opts.resume}.` }; return; }
   input = resumed?.input ?? input;
   const run = new Run('strategy', input, opts.maxCredits ?? MAX_CREDITS);
   const llm = getLLM('main');
@@ -146,8 +149,8 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
   const since = (mark: number) => run.credits - mark;
   let mark = 0;
 
-  // Checkpoint: every completed stage is written to .data/runs/<run id>.checkpoint.json with the sources so far.
-  const ck: CheckpointData = { runId: run.id, input, website: resumed?.website, sources, stages: { ...(resumed?.stages ?? {}) } };
+  // Checkpoint: every completed stage is saved (lib/store.ts) with the sources so far.
+  const ck: CheckpointData = { runId: run.id, owner: opts.owner, input, website: resumed?.website, sources, stages: { ...(resumed?.stages ?? {}) } };
   const done = <K extends keyof CheckpointData['stages']>(k: K) => ck.stages[k] !== undefined;
   const save = async <K extends keyof CheckpointData['stages']>(k: K, v: NonNullable<CheckpointData['stages'][K]>) => {
     ck.stages[k] = v;
@@ -174,8 +177,9 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
 
   let finished = false;
   try {
+    yield { type: 'run', runId: run.id }; // lets the client resume this run if the page is closed mid-way
     yield { type: 'text', text: resumed
-      ? `Resuming run ${resumed.runId}: reusing ${Object.keys(resumed.stages).join(', ')} from its checkpoint. New run id: ${run.id}.`
+      ? `Picking up where the last attempt stopped: ${Object.keys(resumed.stages).length} finished steps are reused, not re-run.`
       : `Plan: read your site, find ${N_COMPETITORS} competitors, research them and what customers complain about, then write a gap report and implementation plans. Web data: Olostep. Reasoning: ${writer}. Budget: ${run.creditCap} credits. Run id: ${run.id}.` };
 
     // ---- 1. Your startup ----
@@ -343,10 +347,13 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       yield { type: 'tool_call', id: 'gaps', name: 'gap_analysis', input: { check: `${profile.name} vs ${competitors.length} competitors` } };
       mark = run.credits;
       const d0 = degraded.length;
-      raw = await save('gaps', await run.step('gaps', () => llmOr('gap analysis',
+      const got = await run.step('gaps', () => llmOr('gap analysis',
         () => analyzeGaps(llm, profile, research, vc.complaints, sources.length),
-        () => analyzeGaps(null, profile, research, vc.complaints, sources.length))));
+        () => analyzeGaps(null, profile, research, vc.complaints, sources.length)));
       yield* notice(d0);
+      // An empty analysis is a failure, not a result: don't checkpoint it, so a resume re-runs only this step.
+      if (!got.ideas.length && !got.summary) throw new Error('The analysis step could not finish');
+      raw = await save('gaps', got);
     }
     const critic = critiqueAnalysis(raw, new Set(sources.map((s) => s.n)));
     const analysis = critic.a;
@@ -410,14 +417,15 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       ideas: analysis.ideas.map((i) => i.title),
     };
     const changes = prev ? diffSnapshots(prev, snap) : [];
-    if (track) await saveSnapshot(host, snap).catch(() => {});
+    // A run with an empty profile found competitors blind; don't let later runs reuse them.
+    if (track && profile.category) await saveSnapshot(host, snap).catch(() => {});
 
     const cost = run.report();
     const quality: Quality = {
       ...critic.stats, complaints: vc.complaints.length, threads: vc.threads, sources: sources.length, competitors: research.length, plans: plans.length, voice: vc.stats,
       degraded, resumedFrom: resumed?.runId ?? null,
     };
-    const trace = await run.save(undefined, { status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
+    const trace = await run.save({ status: 'ok', quality, competitors: research.map((c) => ({ name: c.name, website: c.website })) });
     const text = renderReport({ me: profile, website, intel: research, complaints: vc.complaints, analysis, plans, changes, prev, sources, writer, cost, timemachine });
     finished = true;
     yield {
@@ -428,7 +436,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     // Crash: keep the trace and the checkpoint, and tell the caller how to resume.
     finished = true;
     const message = String(e?.message ?? e);
-    await run.save(undefined, { status: 'failed', error: message, completed: Object.keys(ck.stages), checkpoint: checkpointPath(run.id) });
+    await run.save({ status: 'failed', error: message, completed: Object.keys(ck.stages) });
     yield {
       type: 'error',
       message: `${message}. Progress is saved (completed: ${Object.keys(ck.stages).join(', ') || 'nothing yet'}); resume with {"resume":"${run.id}"}.`,
@@ -436,25 +444,17 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     } as AgentEvent;
   } finally {
     // The client stopped reading (closed the tab or pressed Stop): still keep the trace.
-    if (!finished) await run.save(undefined, { status: 'aborted', completed: Object.keys(ck.stages), checkpoint: checkpointPath(run.id) });
+    if (!finished) await run.save({ status: 'aborted', completed: Object.keys(ck.stages) });
   }
 }
 
 // ---------- Checkpoints ----------
 
-const RUNS_DIR = () => process.env.RUNS_DIR ?? path.join(process.cwd(), '.data', 'runs');
-const checkpointPath = (runId: string) => path.join(RUNS_DIR(), `${runId.replace(/[^\w.-]/g, '')}.checkpoint.json`);
-
 async function saveCheckpoint(ck: CheckpointData) {
-  try {
-    await fs.mkdir(RUNS_DIR(), { recursive: true });
-    await fs.writeFile(checkpointPath(ck.runId), JSON.stringify(ck));
-  } catch {}
+  try { await store('checkpoints', ck.runId, ck); } catch {}
 }
 
-async function loadCheckpoint(runId: string): Promise<CheckpointData | null> {
-  try { return JSON.parse(await fs.readFile(checkpointPath(runId), 'utf8')); } catch { return null; }
-}
+const loadCheckpoint = (runId: string) => load<CheckpointData>('checkpoints', runId);
 
 // ---------- 1. Profile ----------
 
@@ -465,8 +465,8 @@ async function profileProduct(llm: LLM | null, website: string, docs: { n: numbe
   if (llm && worker) {
     const budget = Math.floor(worker.contextChars * 0.8);
     const per = Math.floor(budget / docs.length);
-    const j = await askJson(worker, `You profile a software product from its own website. Return JSON:
-{"name": string, "one_liner": string, "category": string (e.g. "product analytics", "scheduling software"), "audience": string, "key_features": string[] (max 10), "pricing": string (plans and prices, or "not public"), "differentiators": string[] (max 5)}
+    const j = await askJson(worker, `You profile a business (software, online shop, or service) from its own website. Return JSON:
+{"name": string, "one_liner": string, "category": string (e.g. "product analytics", "scheduling software", "online abaya store"), "audience": string (who buys it, and the country if it sells locally), "key_features": string[] (max 10), "pricing": string (plans and prices, or "not public"), "differentiators": string[] (max 5)}
 Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d.key} page`, clip(d.md, per))).join('\n\n'));
     const v = validate('profile', ProfileSchema, j);
     return { ...empty, ...v, name: v.name || fallbackName, sources: docs.map((d) => d.n) };
@@ -485,6 +485,19 @@ Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d
 
 // ---------- 2. Competitor discovery ----------
 
+// News, directories, marketplaces and review sites are never a rival, whatever the search returns.
+const NOT_RIVAL = /(^|\.)(mirror|bbc|cnn|nytimes|theguardian|independent|dailymail|reuters|dawn|tribune|thecompanycheck|opencorporates|dnb|yelp|trustpilot|amazon|ebay|daraz|etsy|aliexpress|pinterest|quora|wikipedia)\./i;
+const GENERIC = new Set(['online', 'store', 'shop', 'software', 'platform', 'service', 'services', 'company', 'brand', 'tool', 'tools', 'product', 'products', 'based', 'with']);
+/** A search hit counts as a rival only if it isn't a news/directory site and its title or snippet names the category. */
+export function isLikelyRival(h: { url: string; title?: string; description?: string }, category: string): boolean {
+  let host = '';
+  try { host = new URL(h.url).hostname.replace(/^www\./, ''); } catch { return false; }
+  if (NOT_RIVAL.test(host)) return false;
+  const words = category.toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !GENERIC.has(w)) ?? [];
+  const text = `${h.title ?? ''} ${h.description ?? ''} ${host}`.toLowerCase();
+  return words.length > 0 && words.some((w) => text.includes(w.replace(/s$/, '')));
+}
+
 async function discoverCompetitors(me: Profile, website: string, host: string, n: number): Promise<{ list: Competitor[]; sources: string[] }> {
   if (MOCK) return { list: [{ name: 'Mock Rival', website: 'https://example.com' }], sources: [] };
   const list: Competitor[] = [];
@@ -500,7 +513,7 @@ async function discoverCompetitors(me: Profile, website: string, host: string, n
 
   // Olostep Answers: web-grounded list with sources.
   try {
-    const task = `Who are the ${n + 2} closest direct competitors of ${me.name} (${website}), a ${me.category || 'software product'} for ${me.audience || 'businesses'}? Only real companies that sell a similar product, each with its official website domain.`;
+    const task = `Who are the ${n + 2} closest direct competitors of ${me.name} (${website})${me.category ? `, a ${me.category}` : ''}${me.audience ? ` for ${me.audience}` : ''}${me.one_liner ? ` (${me.one_liner})` : ''}? Only real companies that sell a similar product in the same market (the same country if it sells locally), each with its official website domain. No news sites, directories or marketplaces.`;
     const r = await olo<any>('/answers', { task, json_format: { competitors: 'Name (domain.com) - one-line reason; Name (domain.com) - one-line reason' } });
     const j = parseJsonContent(r?.result?.json_content) as any;
     const raw = typeof j === 'string' ? j : Array.isArray(j?.competitors) ? j.competitors.map((c: any) => (typeof c === 'string' ? c : `${c.name} (${c.website ?? c.domain}) - ${c.reason ?? ''}`)).join('; ') : String(j?.competitors ?? '');
@@ -508,11 +521,12 @@ async function discoverCompetitors(me: Profile, website: string, host: string, n
     ((r?.result?.sources ?? []) as any[]).map((s) => (typeof s === 'string' ? s : s?.url)).filter(Boolean).slice(0, 4).forEach((u: string) => sources.push(u));
   } catch {}
 
-  // Fallback: an "alternatives" search, keeping vendor sites (not listicles) from the results.
-  if (list.length < 2) {
+  // Fallback: a search on the category, keeping only results that look like a seller in that category.
+  // Without a category we can't judge relevance, so we return fewer rivals rather than wrong ones.
+  if (list.length < 2 && me.category) {
     try {
-      const r = await searchWeb(`${me.name} alternatives competitors`, { limit: 10, scrape: false });
-      for (const h of r.hits) if (h.url && !/alternative|vs|best|top|compare|review/i.test(h.url)) push(nameFromHost(h.url), h.url);
+      const r = await searchWeb(`${me.category} ${me.audience} like ${me.name}`.trim(), { limit: 10, scrape: false });
+      for (const h of r.hits) if (h.url && !/alternative|vs|best|top|compare|review/i.test(h.url) && isLikelyRival(h, me.category)) push(nameFromHost(h.url), h.url);
     } catch {}
   }
   return { list: list.slice(0, n), sources };
@@ -787,13 +801,9 @@ async function planIdeas(llm: LLM | null, me: Profile, ideas: Idea[], a: Analysi
 
 // ---------- 7. Snapshots and diff ----------
 
-async function loadSnapshot(host: string): Promise<Snapshot | null> {
-  try { return JSON.parse(await fs.readFile(path.join(SNAPSHOT_DIR, `${host}.json`), 'utf8')); } catch { return null; }
-}
-async function saveSnapshot(host: string, s: Snapshot) {
-  await fs.mkdir(SNAPSHOT_DIR, { recursive: true });
-  await fs.writeFile(path.join(SNAPSHOT_DIR, `${host}.json`), JSON.stringify(s, null, 2));
-}
+// One snapshot per site (shared by everyone who analyzes it: it holds public web data only).
+const loadSnapshot = (host: string) => load<Snapshot>('snapshots', host);
+const saveSnapshot = (host: string, s: Snapshot) => store('snapshots', host, s);
 
 export function diffSnapshots(prev: Snapshot, cur: Snapshot): string[] {
   const out: string[] = [];

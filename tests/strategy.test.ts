@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { critiqueAnalysis, diffSnapshots, prices, toAnalysis, type Snapshot } from '../lib/strategy';
-import { pickPages, normalizeUrl } from '../lib/company';
+import { critiqueAnalysis, diffSnapshots, isLikelyRival, prices, toAnalysis, type Snapshot } from '../lib/strategy';
+import { pickPages, normalizeUrl, nameFromHost } from '../lib/company';
 import { parseJsonObject } from '../lib/llm';
 
 describe('toAnalysis', () => {
@@ -89,5 +89,21 @@ describe('parseCompetitorList', async () => {
     const l = parseCompetitorList('1. Jira (atlassian.com) - enterprise; 2. Shortcut (shortcut.com) - startups');
     expect(l.map((c) => c.name)).toEqual(['Jira', 'Shortcut']);
     expect(l[0].why).toBe('enterprise');
+  });
+});
+
+describe('competitor discovery guards', () => {
+  it('names hosts with two-part suffixes', () => {
+    expect(nameFromHost('https://www.mirror.co.uk')).toBe('Mirror');
+    expect(nameFromHost('https://blackcamels.com.pk/x')).toBe('Blackcamels');
+    expect(nameFromHost('https://cal.com')).toBe('Cal');
+  });
+  it('rejects news and directory sites and off-category results', () => {
+    const cat = 'online abaya store';
+    expect(isLikelyRival({ url: 'https://www.mirror.co.uk/news/x', title: 'Abaya trend' }, cat)).toBe(false);
+    expect(isLikelyRival({ url: 'https://www.thecompanycheck.com/c/hurmah', title: 'Hurmah company info' }, cat)).toBe(false);
+    expect(isLikelyRival({ url: 'https://randomblog.com', title: 'Our holiday photos' }, cat)).toBe(false);
+    expect(isLikelyRival({ url: 'https://blackcamels.com.pk', title: 'Black Camels | Abayas in Pakistan' }, cat)).toBe(true);
+    expect(isLikelyRival({ url: 'https://x.com', title: 'anything' }, '')).toBe(false);
   });
 });
