@@ -104,18 +104,39 @@ export function readPage(md: string): Pick<ArchivedPage, 'headline' | 'prices' |
   const headline = (heads.find((h) => h.split(/\s+/).length >= 3) ?? heads[0] ?? '').slice(0, 140);
   const prices = [...new Set((text.match(/[$€£]\s?\d+(?:[.,]\d+)?/g) ?? []).map((x) => x.replace(/\s/g, '')))]
     .sort((a, b) => parseFloat(a.slice(1).replace(',', '.')) - parseFloat(b.slice(1).replace(',', '.'))).slice(0, 12);
-  const plans = [...new Set(heads.filter((h) => h.length <= 24 && h.split(/\s+/).length <= 3 && !/[.?!:]$/.test(h)))].slice(0, 8);
-  const free = /\bfree (?:plan|tier|forever)\b|\bfree for\b|[$€£]0(?![.,]?\d)|\bstart(?:ing)? free\b|\bget started (?:for )?free\b/i.test(text);
+  const plans = planNames(text);
+  // A free plan, not a free trial ("7-day free trial" does not count).
+  const free = /\bfree (?:plan|tier|forever)\b|\bfree\s*\n|^#{1,4}\s*free\s*$|[$€£]0(?![.,]?\d)(?!\s*(?:for|during) (?:the )?(?:first|trial))/im.test(text);
   const terms = WATCHED.filter(([, re]) => re.test(text)).map(([t]) => t);
   return { headline, prices, plans, free, terms };
 }
+
+const NOT_PLAN = /^(pricing|plans?|features?|faqs?|compare|contact( us| sales)?|questions|frequently asked|get started|sign ?up|log ?in|monthly|yearly|annually|most popular|popular|recommended|easy|everything in)/i;
+
+/** Plan names: short headings (or bold lines) followed by a price or "free" before the next heading. */
+export function planNames(text: string): string[] {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^(?:#{1,4}\s+(.+?)\s*#*|\*\*([^*]{2,30})\*\*)\s*$/);
+    const name = (m?.[1] ?? m?.[2] ?? '').replace(/[*_`]/g, '').trim();
+    if (!name || name.length > 24 || name.split(/\s+/).length > 3 || /[\d$€£%]|[.?!:]$/.test(name) || NOT_PLAN.test(name)) continue;
+    const after: string[] = [];
+    for (let j = i + 1; j < lines.length && j <= i + 8 && !/^#{1,4}\s/.test(lines[j]); j++) after.push(lines[j]);
+    if (/[$€£]\s?\d|\bfree\b|contact (?:us|sales)|custom pricing/i.test(after.join(' '))) out.push(name);
+  }
+  return [...new Set(out)].slice(0, 8);
+}
+
+/** A version we can compare: an archived pricing page with no prices and no free plan was not read properly. */
+export const readable = (p: ArchivedPage) => (p.kind === 'pricing' ? p.prices.length > 0 || p.free : !!p.headline);
 
 /** What changed between consecutive versions of the same page, oldest first. */
 export function diffPages(pages: ArchivedPage[]): TimelineEvent[] {
   const out: TimelineEvent[] = [];
   const kinds: PageKind[] = ['home', 'pricing'];
   for (const kind of kinds) {
-    const list = pages.filter((p) => p.kind === kind).sort((a, b) => a.at.localeCompare(b.at));
+    const list = pages.filter((p) => p.kind === kind && readable(p)).sort((a, b) => a.at.localeCompare(b.at));
     for (let i = 1; i < list.length; i++) {
       const a = list[i - 1], b = list[i];
       const ev = (k: TimelineEvent['kind'], what: string) => out.push({ competitor: b.competitor, at: b.at, kind: k, what, archiveUrl: b.archiveUrl, n: b.n });
@@ -297,7 +318,10 @@ ${UNTRUSTED_POLICY}`;
 // ---------- 3. Resolve (judge) and backtest ----------
 
 const ResolveSchema = z.object({
-  results: z.array(z.object({ id: z.string(), outcome: z.enum(['hit', 'miss', 'unclear']).catch('unclear'), why: z.string().default('') })).default([]),
+  results: z.array(z.object({
+    id: z.string(), outcome: z.enum(['hit', 'miss', 'unclear']).catch('unclear'), why: z.string().default(''),
+    happened_on: z.string().optional(), evidence_line: z.string().optional(),
+  })).default([]),
 });
 
 /**
@@ -317,8 +341,9 @@ export async function resolve(judge: LLM, preds: Prediction[], after: Competitor
     if (!later || (!later.pages.length && !later.events.length)) continue;
     const ev = historyBlock(later, Math.floor(judge.contextChars * 0.6));
     const system = `You check forecasts about a competitor against what its website showed after the forecast was made (${cutoff}). Today is ${today}.
-For each prediction answer "hit" if the evidence shows it happened by its deadline, "miss" if the deadline has passed and the evidence shows it did not happen, otherwise "unclear". Be strict: a hit needs a specific matching change. Give a one-sentence why, citing dates.
-Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "why": string}]}.
+For each prediction answer "hit" if the evidence shows it happened, "miss" if the deadline has passed and the evidence shows it did not happen by then, otherwise "unclear".
+Be strict and use only the evidence lines given, never outside knowledge: a hit needs a specific matching change. For a hit, copy the single evidence line that shows it into "evidence_line" and give its date (YYYY-MM-DD) as "happened_on". Give a one-sentence why, citing dates.
+Return JSON {"results":[{"id": string, "outcome": "hit"|"miss"|"unclear", "why": string, "happened_on": string, "evidence_line": string}]}.
 ${UNTRUSTED_POLICY}`;
     const user = `${fence(`after-cutoff`, `${comp} after ${cutoff}`, ev)}\n\nPredictions:\n${list.map((p) => `- id ${p.id}: "${p.claim}" by ${p.by} (deadline ${p.by < today.slice(0, 7) ? 'passed' : 'not yet passed'})`).join('\n')}`;
     try {
@@ -326,12 +351,27 @@ ${UNTRUSTED_POLICY}`;
       for (const r of v.results) {
         const p = out.get(r.id);
         if (!p || p.status !== 'open') continue;
-        const due = p.by < today.slice(0, 7);
-        if (r.outcome === 'hit' || (r.outcome === 'miss' && due)) out.set(p.id, { ...p, status: r.outcome, resolved_at: today, resolution: r.why });
+        out.set(p.id, judgeOutcome(p, r, ev, today));
       }
     } catch {}
   }
   return preds.map((p) => out.get(p.id)!);
+}
+
+/**
+ * The judge's answer, checked in code: a hit must quote a line that is really in the evidence, and that line's
+ * date must fall on or before the end of the deadline month. A late hit is a miss; an unproven hit stays open.
+ */
+export function judgeOutcome(p: Prediction, r: { outcome: 'hit' | 'miss' | 'unclear'; why: string; happened_on?: string; evidence_line?: string }, evidence: string, today: string): Prediction {
+  const due = p.by < today.slice(0, 7);
+  if (r.outcome === 'miss') return due ? { ...p, status: 'miss', resolved_at: today, resolution: r.why } : p;
+  if (r.outcome !== 'hit') return p;
+  const quote = (r.evidence_line ?? '').replace(/^[-\s]+/, '').trim();
+  const line = quote.length >= 12 ? evidence.split('\n').find((l) => l.includes(quote.slice(0, 80))) : undefined;
+  const when = line?.match(/\d{4}-\d{2}-\d{2}/)?.[0] ?? r.happened_on?.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  if (!line || !when) return p; // the judge could not point at the evidence: not a hit
+  if (when.slice(0, 7) > p.by) return due ? { ...p, status: 'miss', resolved_at: today, resolution: `Happened on ${when}, after the ${p.by} deadline. ${r.why}` } : p;
+  return { ...p, status: 'hit', resolved_at: today, resolution: r.why };
 }
 
 /** Mean squared error of the probabilities against outcomes (0 is perfect, 0.25 is always saying 50%). */

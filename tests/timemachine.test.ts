@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   addMonths, archiveUrl, asOf, backtest, brier, chain, diffPages, forecast, newSections, pickSnapshots,
-  readPage, verifyChain, type ArchivedPage, type CompetitorHistory, type Prediction,
+  readPage, verifyChain, judgeOutcome, planNames, type ArchivedPage, type CompetitorHistory, type Prediction,
 } from '../lib/timemachine';
 import type { LLM } from '../lib/llm';
 
@@ -27,7 +27,7 @@ describe('readPage', () => {
     const r = readPage('# The AI scheduling platform\n\n## Free\n$0 forever\n\n## Pro\n$15 per user\n\n## Enterprise\nSSO and SOC 2');
     expect(r.headline).toBe('The AI scheduling platform');
     expect(r.prices).toEqual(['$0', '$15']);
-    expect(r.plans).toEqual(expect.arrayContaining(['Free', 'Pro', 'Enterprise']));
+    expect(r.plans).toEqual(['Free', 'Pro']);
     expect(r.free).toBe(true);
     expect(r.terms).toEqual(expect.arrayContaining(['AI', 'enterprise', 'SSO', 'SOC 2', 'per seat']));
   });
@@ -114,7 +114,7 @@ describe('backtest', () => {
     };
     h.events = diffPages(h.pages);
     const llm = fake(() => ({ predictions: [{ competitor: 'Rival', claim: 'Raises the price again', by: '2026-08', probability: 0.8, evidence: [2] }] }));
-    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', why: 'Price went to $19 in June 2026.' }] }));
+    const judge = fake((_, user) => ({ results: [{ id: user.match(/id (\w+):/)![1], outcome: 'hit', why: 'Price went to $19 in June 2026.', happened_on: '2026-06-01', evidence_line: 'Pricing page prices changed: $15 → $19' }] }));
     const b = await backtest(llm, judge, [h], { today: '2026-12-12', months: 12, validIds: new Set([1, 2, 3]) });
     expect(b!.cutoff).toBe('2025-12-12');
     expect(llm.seen[0]).toContain('$15');
@@ -122,6 +122,33 @@ describe('backtest', () => {
     expect(judge.seen[0]).toContain('$19');
     expect(b!.hits).toBe(1);
     expect(b!.brier).toBe(0.04);
+  });
+});
+
+describe('judgeOutcome (checked in code)', () => {
+  const p: Prediction = { id: 'x', competitor: 'Rival', claim: 'Adds a free plan', by: '2026-07', probability: 0.6, signals: [], evidence: [1], made_at: '', data_cutoff: '2025-12-12', status: 'open' };
+  const ev = '- 2026-12-03 [9] Free plan appears on the pricing page\n- 2026-05-01 [8] Starts mentioning AI on the pricing page';
+  it('turns a hit that came after the deadline into a miss', () => {
+    const r = judgeOutcome(p, { outcome: 'hit', why: 'Free plan on 2026-12-03', evidence_line: 'Free plan appears on the pricing page' }, ev, '2026-12-12');
+    expect(r.status).toBe('miss');
+    expect(r.resolution).toContain('after the 2026-07 deadline');
+  });
+  it('keeps a hit open when the quoted line is not in the evidence', () => {
+    expect(judgeOutcome(p, { outcome: 'hit', why: 'x', evidence_line: 'A free plan exists on 2026-12-10', happened_on: '2026-06-10' }, ev, '2026-12-12').status).toBe('open');
+  });
+  it('accepts an on-time hit and ignores a miss before the deadline', () => {
+    expect(judgeOutcome({ ...p, claim: 'AI on pricing' }, { outcome: 'hit', why: 'x', evidence_line: 'Starts mentioning AI on the pricing page' }, ev, '2026-12-12').status).toBe('hit');
+    expect(judgeOutcome({ ...p, by: '2027-03' }, { outcome: 'miss', why: 'x' }, ev, '2026-12-12').status).toBe('open');
+  });
+});
+
+describe('planNames', () => {
+  it('keeps headings followed by a price and drops prices and filler', () => {
+    const md = '# Pricing\n## Always Free\n$0\n## Standard\n$10 per seat\n## $15k\nfor big teams\n## Easy\n$8\n## Enterprise\nContact us\n## FAQ\nIs it free?';
+    expect(planNames(md)).toEqual(['Always Free', 'Standard', 'Enterprise']);
+  });
+  it('does not count a free trial as a free plan', () => {
+    expect(readPage('# Pricing\n## Standard\n$20 a month. Start your 7-day free trial.').free).toBe(false);
   });
 });
 

@@ -38,7 +38,7 @@ async function main() {
     for (const e of h.events) e.n = e.kind === 'paths' ? h.newPaths?.n : by.get(e.archiveUrl);
     console.log(`\n== ${h.competitor}: ${h.pages.length} archived versions ${h.note ? `(${h.note})` : ''}`);
     for (const p of h.pages) console.log(`  [${p.n}] ${p.at} ${p.kind.padEnd(7)} ${p.prices.join(' ') || '-'} | ${p.headline.slice(0, 70)}`);
-    for (const e of h.events) console.log(`  ${e.at} ${e.what}`);
+    for (const e of h.events) console.log(`  ${e.at} [${e.n ?? '-'}] ${e.what}`);
   }
   const llm = getLLM('main'), judge = getLLM('judge') ?? llm;
   const out: any = { histories: hs };
