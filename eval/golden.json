@@ -1,5 +1,5 @@
 {
-  "description": "Golden set for the Startup Strategy Agent. known_competitors are hand-curated domains of products that compete directly (Dec 2026). A discovered competitor counts as correct when its domain is on the list.",
+  "description": "Golden set for MoatMap. known_competitors are hand-curated domains of products that compete directly (Dec 2026). A discovered competitor counts as correct when its domain is on the list.",
   "cases": [
     {
       "id": "cal",

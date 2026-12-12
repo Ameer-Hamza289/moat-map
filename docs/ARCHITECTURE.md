@@ -1,6 +1,6 @@
 # Architecture
 
-This document explains how the Startup Strategy Agent is built and why. It covers:
+This document explains how MoatMap is built and why. It covers:
 
 - the system context
 - containers and components
@@ -32,7 +32,7 @@ Related documents:
 
 ```mermaid
 flowchart LR
-  founder([Founder / PM]) -->|startup URL| app[Startup Strategy Agent]
+  founder([Founder / PM]) -->|startup URL| app[MoatMap]
   app -->|search, map, scrape, answers, llm_extract| olostep[(Olostep API<br/>web data layer)]
   app -->|chat + JSON mode| llm[(LLM provider<br/>Groq / Claude / OpenAI-compatible)]
   olostep -->|pages, search results, cited answers| app
