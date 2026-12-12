@@ -9,7 +9,7 @@ const SEARCH_LIMIT = 5;
 
 type Facts = { url: string; title?: string; facts: string[] };
 
-export async function* runPipeline(goal: string): AsyncGenerator<AgentEvent> {
+export async function* runPipeline(goal: string, maxCredits = MAX_CREDITS): AsyncGenerator<AgentEvent> {
   let credits = 0;
   let steps = 0;
   const sources = new Set<string>();
@@ -43,7 +43,7 @@ export async function* runPipeline(goal: string): AsyncGenerator<AgentEvent> {
   if (targets.length) steps++;
   const extracted = await Promise.all(
     targets.map(async (h, i) => {
-      if (credits + CREDITS.scrapeLlmExtract > MAX_CREDITS) return { i, h, ok: false, facts: [] as string[], cost: 0, err: 'Credit budget reached' };
+      if (credits + CREDITS.scrapeLlmExtract > maxCredits) return { i, h, ok: false, facts: [] as string[], cost: 0, err: 'Credit budget reached' };
       try {
         const r = await extractFromUrl(h.url, factSchema, `Extract specific facts (numbers, names, dates, prices, claims) from this page that help with: ${goal}`);
         const data = r.data as any;
@@ -71,7 +71,7 @@ export async function* runPipeline(goal: string): AsyncGenerator<AgentEvent> {
   // 3. Answers: web-grounded synthesis, seeded with what we extracted.
   steps++;
   yield { type: 'tool_call', id: 'a1', name: 'synthesize', input: { question: goal } };
-  if (credits + CREDITS.answer > MAX_CREDITS) {
+  if (credits + CREDITS.answer > maxCredits) {
     yield { type: 'tool_result', id: 'a1', name: 'synthesize', summary: 'Credit budget reached', credits: 0, ok: false };
     yield { type: 'final', text: factsOnly(goal, gathered), sources: [...sources], credits, steps };
     return;

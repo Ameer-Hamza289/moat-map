@@ -19,7 +19,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
 
   return (
     <>
-      <PageHeader title="Runs & logs" sub="Every strategy agent run with its cost, and a step-by-step log of each web and model call. Kept 30 days." />
+      <PageHeader title="Runs & logs" sub="Every strategy, web research and company research run with its cost, and a step-by-step log of each web and model call. Kept 30 days." />
       <Filters base="/admin/runs" params={params} search="Search input, user or run id…" chips={[{ name: 'status', options: [
         { value: '', label: 'All' }, { value: 'ok', label: 'Succeeded' }, { value: 'failed', label: 'Failed' }, { value: 'aborted', label: 'Stopped' },
       ] }]} />
@@ -28,7 +28,7 @@ export default async function RunsPage({ searchParams }: { searchParams: Promise
           <Table head={['Input', 'User', 'Status', 'Credits', 'LLM tokens', 'Cost', 'Duration', 'When']}>
             {rows.map((r) => (
               <tr key={r._id} className="hover:bg-[#0A1F33]/[0.02]">
-                <Td className="max-w-xs"><Link className={`${link} line-clamp-1`} href={`/admin/runs/${encodeURIComponent(r._id)}`}>{r.input}</Link>{r.error && <p className="line-clamp-1 text-xs text-red-700" title={r.error}>{r.error}</p>}</Td>
+                <Td className="max-w-xs"><Link className={`${link} line-clamp-1`} href={`/admin/runs/${encodeURIComponent(r._id)}`}>{r.input}</Link>{r.kind !== 'strategy' && <span className="text-xs text-[#0A1F33]/45"> · {r.kind === 'agent' ? 'web research' : `${r.kind} research`}</span>}{r.error && <p className="line-clamp-1 text-xs text-red-700" title={r.error}>{r.error}</p>}</Td>
                 <Td>{r.owner ? <Link className="hover:underline" href={`/admin/users/${encodeURIComponent(r.owner)}`}>{r.owner}</Link> : <span className="text-[#0A1F33]/45">CLI / unknown</span>}</Td>
                 <Td><Badge tone={statusTone(r.status)}>{r.status ?? '—'}</Badge></Td>
                 <Td className="tabular-nums">{r.cost?.credits ?? 0} / {r.cost?.creditCap ?? '—'}</Td>

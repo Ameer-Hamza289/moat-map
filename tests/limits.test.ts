@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { admit, MemoryStore, readJsonCapped, setCounterStore, type Admitted } from '../lib/limits';
 import { ndjson } from '../lib/stream';
+import { recordSpan } from '../lib/telemetry';
 
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request('http://x.test/api/strategy', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
@@ -113,6 +114,18 @@ describe('admit', () => {
     const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
     expect(a.creditsLeft).toBe(170);
     await a.release();
+  });
+
+  it('counts the LLM tokens a run uses and refuses the user past the daily token quota', async () => {
+    vi.stubEnv('LIMIT_USER_DAILY_TOKENS', '1000');
+    const llmSpan = (n: number) => recordSpan({ kind: 'llm', provider: 'groq', model: 'm', inTokens: n, outTokens: 0, ms: 1, retries: 0, ok: true, json: false });
+    async function* talks() { await Promise.resolve(); llmSpan(600); yield { type: 'text', text: 'x' } as any; llmSpan(500); yield { type: 'final', text: 'ok', sources: [], credits: 0, steps: 1 } as any; }
+    await drain((await admit(post({}), 'a@x.com', { spends: true }) as Admitted).track(talks()));
+    expect((await admit(post({}), 'a@x.com', { spends: true })).ok).toBe(false); // 1100 >= 1000
+    // A one-call route (outreach) is metered too.
+    const b = (await admit(post({}), 'b@x.com', { spends: false })) as Admitted;
+    await b.meter(async () => llmSpan(1200));
+    expect((await admit(post({}), 'b@x.com', { spends: false })).ok).toBe(false);
   });
 
   it('applies a global daily cap across users', async () => {

@@ -17,5 +17,6 @@ export async function POST(req: Request) {
     await gate.release();
     return Response.json({ error: 'Body must be {"company": string} (a name or URL, max 200 chars)' }, { status: 400 });
   }
-  return ndjson<AgentEvent>(() => gate.track(researchCompany(company.trim())), (message) => ({ type: 'error', message }));
+  const owner = (await getSession())?.email;
+  return ndjson<AgentEvent>(() => gate.track(researchCompany(company.trim(), { owner, maxCredits: Math.min(COMPANY_MAX_CREDITS, gate.creditsLeft) })), (message) => ({ type: 'error', message }));
 }

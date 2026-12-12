@@ -86,12 +86,19 @@ describe('runFollowUp', () => {
     expect(goals).toEqual(['GOAL WITH CONTEXT']);
     expect(ev.at(-1)).toMatchObject({ text: 'from the web', credits: 30 });
   });
-  it('goes straight to the web for need=web', async () => {
-    const { llm, calls } = fakeLLM('{}');
-    const { web, goals } = fakeWeb();
-    await collect(runFollowUp('latest news?', brief, 'web', undefined, { llm, web }));
-    expect(calls).toHaveLength(0);
-    expect(goals).toHaveLength(1);
+  it('for need=web, tries the brief first and researches only when the brief says it can\'t answer', async () => {
+    // The router sent "which competitor is the cheapest?" to the web, but the brief has the answer: 0 credits.
+    const answered = fakeLLM('{"enough": true, "answer": "Zcal is cheapest."}');
+    const w1 = fakeWeb();
+    const ev = await collect(runFollowUp('which competitor is the cheapest?', brief, 'web', undefined, { llm: answered.llm, web: w1.web }));
+    expect(w1.goals).toHaveLength(0);
+    expect(ev.at(-1)).toMatchObject({ type: 'final', text: 'Zcal is cheapest.', credits: 0 });
+    // Fresh news: the brief can't answer, so it researches.
+    const fresh = fakeLLM('{"enough": false, "answer": ""}');
+    const w2 = fakeWeb();
+    await collect(runFollowUp('latest news?', brief, 'web', undefined, { llm: fresh.llm, web: w2.web }));
+    expect(fresh.calls).toHaveLength(1);
+    expect(w2.goals).toHaveLength(1);
   });
 });
 

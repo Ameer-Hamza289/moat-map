@@ -1,8 +1,9 @@
 // The agent loop: any LLM from lib/llm.ts (Groq, Claude, OpenAI-compatible) + Olostep tools. Yields events the UI streams.
-import { getLLM, providerLabel, type ChatMessage, type LLM } from './llm';
+import { getLLM, LLMUnavailableError, providerLabel, providerName, type ChatMessage, type LLM } from './llm';
+import { runPipeline } from './pipeline';
 import { TOOLS, runTool } from './tools';
 import { SYSTEM_PROMPT, MAX_STEPS, MAX_CREDITS } from './config';
-import { Run, BudgetExceeded } from './telemetry';
+import { Run, BudgetExceeded, type Tally } from './telemetry';
 import { fence, UNTRUSTED_POLICY } from './guard';
 
 const URL_POLICY = 'Only open URLs that appear in the task or in an earlier tool result; to find a page on a site, use list_site_urls first.';
@@ -42,9 +43,50 @@ export type AgentOptions = {
   creditsSpent?: number;
   /** Sources already gathered by earlier stages. */
   sources?: string[];
+  /** Who asked (their email), for the saved trace. */
+  owner?: string;
+  /** Run inside a caller's run ledger (shares its cap, and the caller saves the trace). */
+  run?: Run;
 };
 
+/**
+ * The web research agent. Every Olostep call reserves its worst-case cost against a run ledger before it is sent
+ * (lib/telemetry.ts), so parallel tool calls can't overshoot the cap. Its own runs are saved as traces (admin Runs).
+ */
 export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGenerator<AgentEvent> {
+  if (opts.run) return yield* agentLoop(goal, opts, opts.run);
+  const run = new Run('agent', goal.slice(0, 200), Math.max(0, (opts.maxCredits ?? MAX_CREDITS) - (opts.creditsSpent ?? 0)));
+  let status = 'aborted', error: string | undefined;
+  try {
+    for await (const e of agentLoop(goal, opts, run)) {
+      if (e.type === 'final') status = 'ok';
+      if (e.type === 'error') { status = 'failed'; error = e.message; }
+      yield e;
+    }
+  } catch (e: any) {
+    status = 'failed'; error = String(e?.message ?? e);
+    throw e;
+  } finally {
+    await run.save({ owner: opts.owner, status, ...(error && { error }) });
+  }
+}
+
+/**
+ * Web research for a question: the agent when an LLM is configured, the Olostep-only pipeline otherwise, or when
+ * every LLM provider is down (e.g. Groq out of daily tokens) so the question still gets an answer.
+ */
+export async function* researchWeb(goal: string, opts: AgentOptions = {}): AsyncGenerator<AgentEvent> {
+  if (!providerName()) return yield* runPipeline(goal, opts.maxCredits);
+  try {
+    yield* runAgent(goal, opts);
+  } catch (e) {
+    if (!(e instanceof LLMUnavailableError)) throw e;
+    yield { type: 'text', text: 'The analysis model is unavailable right now, so this answer is written from web search instead.' };
+    yield* runPipeline(goal, opts.maxCredits);
+  }
+}
+
+async function* agentLoop(goal: string, opts: AgentOptions, run: Run): AsyncGenerator<AgentEvent> {
   const llm = opts.llm ?? getLLM();
   if (!llm) throw new Error('No LLM key set. Add GROQ_API_KEY or ANTHROPIC_API_KEY, or run Olostep-only.');
   const maxSteps = opts.maxSteps ?? MAX_STEPS;
@@ -52,23 +94,20 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
   const messages: ChatMessage[] = [{ role: 'user', content: goal }];
   const sources = new Set<string>(opts.sources ?? []);
   let credits = opts.creditsSpent ?? 0;
-  // Every Olostep call reserves its worst-case cost against this ledger before it is sent (lib/telemetry.ts),
-  // so parallel tool calls in one turn can't overshoot the cap.
-  const run = new Run('agent', goal.slice(0, 200), Math.max(0, maxCredits - credits));
   const system = `${opts.system ?? SYSTEM_PROMPT}\n\n${UNTRUSTED_POLICY} ${URL_POLICY}`;
   let seen = goal; // text the agent has seen: URLs in it may be opened
   const toolChars = Math.max(1500, Math.floor(llm.contextChars / 6));
 
   for (let step = 1; step <= maxSteps; step++) {
     const lastStep = step === maxSteps;
-    const ask = () =>
+    const ask = () => run.step('model', () =>
       llm.chat({
         system,
         messages,
         tools: TOOLS,
         // On the last allowed step, forbid tools so the agent must answer.
         toolChoice: lastStep ? 'none' : 'auto',
-      });
+      }));
     let res;
     try {
       res = await ask();
@@ -102,6 +141,8 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
         }
         const refused = urlRefusal(t.name, t.input ?? {}, seen);
         if (refused) return { t, ok: false, summary: refused, content: refused, credits: 0, raw: '' };
+        // The call's real cost from the ledger (a cached page is free), not the price list.
+        const tally: Tally = { credits: 0 };
         try {
           return await run.step('tools', async () => {
             const out = await runTool(t.name, t.input ?? {});
@@ -109,13 +150,13 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
             // Keep tool results inside the model's request budget (matters on Groq's free tier).
             const raw = out.content.length > toolChars ? `${out.content.slice(0, toolChars)}\n…(truncated)` : out.content;
             // Web content is untrusted: fenced and filtered like the strategy agents' sources (lib/guard.ts).
-            return { t, ok: true, summary: out.summary, content: fence(`${step}.${t.name}`, t.name, raw), credits: out.credits, raw };
-          });
+            return { t, ok: true, summary: out.summary, content: fence(`${step}.${t.name}`, t.name, raw), credits: tally.credits, raw };
+          }, tally);
         } catch (e: any) {
           if (e instanceof BudgetExceeded) {
-            return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0, raw: '' };
+            return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: tally.credits, raw: '' };
           }
-          return { t, ok: false, summary: `Error: ${e?.message ?? e}`, content: `Tool error: ${e?.message ?? e}`, credits: 0, raw: '' };
+          return { t, ok: false, summary: `Error: ${e?.message ?? e}`, content: `Tool error: ${e?.message ?? e}`, credits: tally.credits, raw: '' };
         }
       }),
     );

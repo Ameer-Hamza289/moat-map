@@ -40,7 +40,37 @@ export type CostReport = {
   byModel: { model: string; calls: number; inTokens: number; outTokens: number; usd: number }[];
 };
 
-const als = new AsyncLocalStorage<{ run: Run; step: string }>();
+/** Credits of the Olostep calls made inside one run.step() call (e.g. one tool call), from the ledger: cache hits are 0. */
+export type Tally = { credits: number };
+const als = new AsyncLocalStorage<{ run: Run; step: string; tally?: Tally }>();
+
+/** LLM tokens used by one request, whatever run it belongs to (lib/limits.ts charges them to the user's daily quota). */
+export type Meter = { tokens: number };
+const meterAls = new AsyncLocalStorage<Meter>();
+
+/**
+ * Drive an async generator with every step of it inside `wrap` (an AsyncLocalStorage scope), closing it if the
+ * consumer stops early. Each next() runs the generator body until its next yield, so every call it makes in
+ * between (Olostep, LLM) sees the scope.
+ */
+async function* driveWithin<T>(gen: AsyncGenerator<T>, wrap: <R>(fn: () => R) => R): AsyncGenerator<T> {
+  let done = false;
+  try {
+    for (;;) {
+      const r = await wrap(() => gen.next());
+      if (r.done) { done = true; return; }
+      yield r.value;
+    }
+  } finally {
+    if (!done) await gen.return(undefined as any);
+  }
+}
+/** Attribute everything a generator does to `run` and `step`. */
+export const within = <T>(run: Run, step: string, gen: AsyncGenerator<T>) => driveWithin(gen, (fn) => als.run({ run, step }, fn));
+/** Count the LLM tokens everything a generator does uses into `meter`. */
+export const metered = <T>(meter: Meter, gen: AsyncGenerator<T>) => driveWithin(gen, (fn) => meterAls.run(meter, fn));
+/** Same as metered, for one promise. */
+export const meteredCall = <T>(meter: Meter, fn: () => Promise<T>) => meterAls.run(meter, fn);
 
 export class Run {
   readonly id: string;
@@ -52,9 +82,9 @@ export class Run {
     this.id = `${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 6)}`;
   }
 
-  /** Run fn with every Olostep/LLM call inside it attributed to this run and step. */
-  step<T>(step: string, fn: () => Promise<T>): Promise<T> {
-    return als.run({ run: this, step }, fn);
+  /** Run fn with every Olostep/LLM call inside it attributed to this run and step (and counted into `tally`, if given). */
+  step<T>(step: string, fn: () => Promise<T>, tally?: Tally): Promise<T> {
+    return als.run({ run: this, step, tally }, fn);
   }
 
   get credits() { return this.spans.reduce((n, s) => n + (s.kind === 'olostep' ? s.credits : 0), 0); }
@@ -120,7 +150,10 @@ export class Run {
 export function current() { return als.getStore() ?? null; }
 
 export function recordSpan(span: Omit<OlostepSpan, 'step'> | Omit<LlmSpan, 'step'> | Omit<SchemaSpan, 'step'> | Omit<GuardSpan, 'step'>) {
+  const m = meterAls.getStore();
+  if (m && span.kind === 'llm') m.tokens += span.inTokens + span.outTokens;
   const c = als.getStore();
+  if (c && span.kind === 'olostep' && c.tally) c.tally.credits += span.credits;
   if (c) c.run.record({ ...span, step: c.step, at: Date.now() } as Span);
 }
 

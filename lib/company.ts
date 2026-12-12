@@ -8,6 +8,7 @@ import { getLLM, LLMUnavailableError } from './llm';
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, CREDITS, MOCK, type SearchHit } from './olostep';
 import { critique } from './critic';
 import { sanitizeUntrusted } from './guard';
+import { Run, within } from './telemetry';
 import { COMPANY_SYSTEM_PROMPT, COMPANY_MAX_CREDITS } from './config';
 
 export type Source = { n: number; url: string; title?: string; kind: 'site' | 'news' | 'web' | 'signals'; content: string };
@@ -104,7 +105,30 @@ export function tidy(md: string): string {
     .join('\n');
 }
 
-export async function* researchCompany(input: string): AsyncGenerator<AgentEvent & { meta?: CompanyMeta }> {
+export type CompanyOptions = { owner?: string; /** Olostep credit cap (default COMPANY_MAX_CREDITS). */ maxCredits?: number };
+
+/**
+ * Research one company into a cited report. Everything runs inside a run ledger: every Olostep call reserves its
+ * cost against the cap first, the final event carries the exact spend, and the run is saved as a trace.
+ */
+export async function* researchCompany(input: string, opts: CompanyOptions = {}): AsyncGenerator<AgentEvent & { meta?: CompanyMeta }> {
+  const run = new Run('company', input.slice(0, 200), opts.maxCredits ?? COMPANY_MAX_CREDITS);
+  let status = 'aborted', error: string | undefined;
+  try {
+    for await (const e of within(run, 'research', research(input, run))) {
+      if (e.type === 'final') { status = 'ok'; yield { ...e, credits: run.credits }; continue; }
+      if (e.type === 'error') { status = 'failed'; error = e.message; }
+      yield e;
+    }
+  } catch (e: any) {
+    status = 'failed'; error = String(e?.message ?? e);
+    throw e;
+  } finally {
+    await run.save({ owner: opts.owner, status, ...(error && { error }) });
+  }
+}
+
+async function* research(input: string, run: Run): AsyncGenerator<AgentEvent & { meta?: CompanyMeta }> {
   const llm = getLLM();
   let credits = 0;
   let steps = 0;
@@ -244,8 +268,9 @@ export async function* researchCompany(input: string): AsyncGenerator<AgentEvent
         llm,
         system: COMPANY_SYSTEM_PROMPT,
         maxSteps: Number(process.env.COMPANY_AGENT_STEPS ?? 4),
-        maxCredits: COMPANY_MAX_CREDITS,
-        creditsSpent: credits,
+        run,
+        maxCredits: run.creditCap,
+        creditsSpent: run.credits,
         sources: sources.map((s) => s.url),
       })) {
         if (e.type !== 'final') { yield e; continue; }

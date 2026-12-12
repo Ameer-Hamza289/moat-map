@@ -1,6 +1,6 @@
 // Compare two companies: research both (Olostep gathering + writer each), then write a side-by-side comparison.
 import type { AgentEvent } from './agent';
-import { researchCompany, cachedReport, type CompanyMeta } from './company';
+import { researchCompany, cachedReport, type CompanyMeta, type CompanyOptions } from './company';
 import { getLLM } from './llm';
 import { olo, parseJsonContent, CREDITS, MOCK } from './olostep';
 import { normalizeCitations } from './critic';
@@ -18,7 +18,8 @@ Write markdown:
 3. "## Who to prioritize": 2-3 sentences on which company is the better prospect right now and why, based on the evidence.
 Never invent facts. Write "Not found" in a cell with no support.`;
 
-export async function* compareCompanies(a: string, b: string): AsyncGenerator<AgentEvent | CompareFinal> {
+/** opts.maxCredits caps each company's research. */
+export async function* compareCompanies(a: string, b: string, opts: CompanyOptions = {}): AsyncGenerator<AgentEvent | CompareFinal> {
   const reports: CompanyReport[] = [];
   let credits = 0;
   let steps = 0;
@@ -34,7 +35,7 @@ export async function* compareCompanies(a: string, b: string): AsyncGenerator<Ag
     yield { type: 'text', text: `Company ${tag}: researching ${input}` };
     let got: CompanyReport | null = null;
 
-    for await (const e of researchCompany(input)) {
+    for await (const e of researchCompany(input, opts)) {
       if (e.type === 'tool_call' || e.type === 'tool_result') yield { ...e, id: `${tag}:${e.id}` };
       else if (e.type === 'final') {
         credits += e.credits;

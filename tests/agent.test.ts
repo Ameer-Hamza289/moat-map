@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, readdirSync, readFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import type { ChatRequest, ChatResponse, LLM, ToolCall } from '../lib/llm';
 
 // The Olostep client reads env at import time, so load the agent fresh per test.
@@ -61,6 +64,32 @@ describe('runAgent', () => {
     const tool = llm.seen[1].messages.at(-1) as any;
     expect(tool.results[0].content).toMatch(/^<source id=/);
     expect(llm.seen[0].system).toContain('untrusted');
+  });
+});
+
+describe('runAgent ledger and traces', () => {
+  it('reports what calls really cost (a repeated search is free) and saves a trace with the owner', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'runs-'));
+    vi.stubEnv('RUNS_DIR', dir);
+    vi.stubEnv('MONGODB_URI', '');
+    const { runAgent } = await agent();
+    const events = await run(runAgent('goal', { llm: fakeLLM([search('same'), { ...search('same'), id: 'twice' }]), owner: 'a@x.com' }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(events.filter((e) => e.type === 'tool_result').map((e) => e.credits)).toEqual([20, 0]);
+    expect(events.at(-1)).toMatchObject({ type: 'final', credits: 20 });
+    const trace = JSON.parse(readFileSync(join(dir, readdirSync(dir)[0]), 'utf8'));
+    expect(trace).toMatchObject({ kind: 'agent', owner: 'a@x.com', status: 'ok', cost: { credits: 20 } });
+  });
+
+  it('researchWeb answers with Olostep alone when every LLM provider is down', async () => {
+    vi.stubEnv('LLM_PROVIDER', 'groq');
+    vi.stubEnv('GROQ_API_KEY', 'gsk_test_key_long_enough_123');
+    const { researchWeb } = await agent();
+    const { LLMUnavailableError } = await import('../lib/llm');
+    const down: LLM = { provider: 'groq', model: 'x', contextChars: 8000, chat: async () => { throw new LLMUnavailableError(['test']); } };
+    const events = await run(researchWeb('what changed at acme?', { llm: down }));
+    expect(events.some((e) => e.type === 'text' && /unavailable/.test(e.text))).toBe(true);
+    expect(events.at(-1).type).toBe('final');
   });
 });
 

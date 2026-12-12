@@ -42,7 +42,7 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
       yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, description: true });
       return;
     case 'followup':
-      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits });
+      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits, owner: opts.owner });
       return;
   }
 }

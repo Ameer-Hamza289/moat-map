@@ -5,9 +5,11 @@
 //      and the old run stops at its next event, so a run cut off on the client (tab closed, phone asleep) never blocks the next one.
 //   4. Daily credit quota per user AND a global daily cap across all users (protects the account's credits).
 //      A user's first LIMIT_FREE_FAILED_RUNS failed runs a day are free; later ones are charged.
+//   5. Daily LLM token quota per user, on every route that calls a model (spending or not).
 //      A strategy run's own cap is lowered to what is left today, so a quota can't be overshot by one run.
 // Counters live in MongoDB when MONGODB_URI is set (shared by every server instance), otherwise in memory.
 import { db } from './db';
+import { metered, meteredCall, type Meter } from './telemetry';
 
 const num = (k: string, d: number) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
 export const LIMITS = {
@@ -19,6 +21,8 @@ export const LIMITS = {
   get lockSeconds() { return num('LIMIT_LOCK_SECONDS', 360); }, // a bit over the routes' maxDuration (300 s)
   /** Failed runs a user gets free per day; past that a failed run is charged like any other. */
   get freeFailedRuns() { return num('LIMIT_FREE_FAILED_RUNS', 2); },
+  /** LLM tokens (in + out) a user may use per day. A strategy run uses ~25k. */
+  get userDailyTokens() { return num('LIMIT_USER_DAILY_TOKENS', 400_000); },
   maxBodyBytes: 64_000,
 };
 
@@ -95,6 +99,8 @@ export type Admitted = {
   track<T>(gen: AsyncGenerator<T>): AsyncGenerator<T>;
   /** Release the lock without running (the route rejected the body after admitting it). */
   release(): Promise<void>;
+  /** For a route that is one LLM call, not a stream (outreach): run it and charge its tokens. */
+  meter<T>(fn: () => Promise<T>): Promise<T>;
 };
 
 const day = () => new Date().toISOString().slice(0, 10);
@@ -142,6 +148,10 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
     const minute = Math.floor(Date.now() / 60000);
     const n = await s.incr(`rate:${user}:${minute}`, 1, 120);
     if (n > LIMITS.perMinute) return tooMany('Too many requests. Wait a minute and try again.', 60 - (Date.now() / 1000) % 60);
+    // ponytail: checked before the run, so one run can go past the quota; the next one is refused.
+    if (await s.get(`tokens:${user}:${day()}`) >= LIMITS.userDailyTokens) {
+      return tooMany('You have used your analysis budget for today. It resets at midnight UTC.', secondsToMidnightUtc());
+    }
 
     let creditsLeft = Infinity;
     let locked = false;
@@ -160,13 +170,19 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
       locked = true;
     }
 
+    const chargeTokens = (m: Meter) => (m.tokens > 0 ? s.incr(`tokens:${user}:${day()}`, m.tokens, 2 * 86400).catch(() => 0) : 0);
+    const meter = async <T,>(fn: () => Promise<T>): Promise<T> => {
+      const m: Meter = { tokens: 0 };
+      try { return await meteredCall(m, fn); } finally { await chargeTokens(m); }
+    };
     const track = <T,>(gen: AsyncGenerator<T>): AsyncGenerator<T> => (async function* () {
+      const m: Meter = { tokens: 0 }; // LLM tokens the run uses (lib/telemetry.ts counts them)
       let toolCredits = 0;
       let finalCredits: number | null = null;
       let failed = false; // ended on our side's error: the user isn't charged (Try again resumes it)
       let checked = Date.now();
       try {
-        for await (const e of gen) {
+        for await (const e of metered(m, gen)) {
           const ev = e as any;
           if (ev?.type === 'tool_result' && Number.isFinite(ev.credits)) toolCredits += ev.credits;
           if (ev?.type === 'final' && Number.isFinite(ev.credits)) finalCredits = ev.credits;
@@ -182,6 +198,7 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
         failed = true;
         throw e;
       } finally {
+        await chargeTokens(m);
         // The final event carries the run ledger's exact total. Step events are only summed when the run stopped before
         // it (a step's figure can overlap another step that ran in parallel, so their sum can overstate the spend).
         const spent = finalCredits ?? toolCredits;
@@ -199,10 +216,10 @@ export async function admit(req: Request, who: string | undefined, opts: { spend
     })();
 
     const release = async () => { if (locked) { locked = false; await s.release(`lock:${user}`, token).catch(() => {}); } };
-    return { ok: true, body: read.body, creditsLeft, track, release };
+    return { ok: true, body: read.body, creditsLeft, track, release, meter };
   } catch (e: any) {
     // The counter store is down (e.g. MongoDB unreachable): fail closed for spending routes, so an outage can't open the tap.
-    if (!opts.spends) return { ok: true, body: read.body, creditsLeft: Infinity, track: (g) => g, release: async () => {} };
+    if (!opts.spends) return { ok: true, body: read.body, creditsLeft: Infinity, track: (g) => g, release: async () => {}, meter: (fn) => fn() };
     console.error('[limits] counter store failed:', e?.message ?? e);
     return tooMany('Usage limits are unavailable right now. Try again in a minute.', 60, 503);
   }

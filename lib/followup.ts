@@ -7,10 +7,9 @@
 //   web   -> the general research agent with the brief as context (Olostep credits, as before the router).
 import { z } from 'zod';
 import type { AgentEvent } from './agent';
-import { runAgent } from './agent';
-import { runPipeline } from './pipeline';
+import { researchWeb } from './agent';
 import { MAX_CREDITS } from './config';
-import { getLLM, parseJsonObject, providerName, type LLM } from './llm';
+import { getLLM, parseJsonObject, type LLM } from './llm';
 import { fence, UNTRUSTED_POLICY } from './guard';
 import { planIdeas, type Analysis, type Idea, type Plan, type Profile, type CompetitorIntel } from './strategy';
 import type { FollowNeed } from './router';
@@ -90,11 +89,14 @@ export type FollowUpOptions = {
   web?: (goal: string) => AsyncGenerator<AgentEvent>;
   /** Credit cap for web research (the user's quota left today). */
   maxCredits?: number;
+  /** Who asked, for the web research trace. */
+  owner?: string;
 };
 
 export async function* runFollowUp(question: string, brief: Brief, need: FollowNeed, idea: number | undefined, opts: FollowUpOptions = {}): AsyncGenerator<AgentEvent> {
   const llm = opts.llm === undefined ? getLLM('main') : opts.llm;
-  const web = opts.web ?? ((g: string) => (providerName() ? runAgent(g, { maxCredits: capOf(opts.maxCredits) }) : runPipeline(g)));
+  // Web research falls back to Olostep alone when every LLM is down, so a follow-up still gets an answer.
+  const web = opts.web ?? ((g: string) => researchWeb(g, { maxCredits: capOf(opts.maxCredits), owner: opts.owner }));
   const goal = opts.goal || question;
 
   if (need === 'plan') {
@@ -123,7 +125,9 @@ export async function* runFollowUp(question: string, brief: Brief, need: FollowN
     return;
   }
 
-  if (need === 'brief' && llm) {
+  // The brief is tried first even when the router said "web": the router can be wrong ("which competitor is
+  // cheapest?" is in the brief), and the answer model says when the brief really can't answer (fresh news).
+  if ((need === 'brief' || need === 'web') && llm) {
     yield { type: 'tool_call', id: 'answer', name: 'answer_from_brief', input: { question: question.slice(0, 200) } };
     let parsed: { enough: boolean; answer: string } | null = null;
     try {
