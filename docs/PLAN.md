@@ -129,6 +129,14 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
 - Export to Notion or Google Docs.
 - Team workspaces.
 
+## 9a. Backlog
+
+Agreed and deferred. Each item says what it buys and what it costs.
+
+- **Complaints: one search per company.** Today one search covers the startup and one covers all competitors together, so a competitor can get no pages. A search per company (limit 3, with content) gives even coverage. It costs about 75 credits instead of 40, roughly $0.02 more per run. Measure it with the eval's *complaint coverage* metric.
+- **Complaints: weight recent ones higher.** Read review and post dates from the page (G2, Capterra and Trustpilot show them; many forum pages don't), store `date` on each complaint, and decay severity by age in the pain matrix (for example, half weight after 12 months). Complaints without a date keep full weight. This only partly works because many pages have no date.
+- **Complaints: same-name companies.** A review site can have a page for a different company with the same name (for example, a Trustpilot page for an unrelated "Plausible"). Check that the review page's domain or category matches the startup before keeping its complaints.
+
 ## 10. Architecture review checklist
 
 Each question has a short answer that describes what the system does **today**, with links to the code or docs.
