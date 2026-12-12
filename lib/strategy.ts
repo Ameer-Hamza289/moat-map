@@ -915,7 +915,7 @@ function renderReport(x: {
   return L.join('\n\n');
 }
 
-const BACKTEST_LABEL = `${Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 12)} months ago`;
+const BACKTEST_LABEL = `${Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 18)} months ago`;
 
 export function renderTimeMachine(tm: TimeMachine, cite: (ids: (number | undefined)[]) => string, cell: (s: string) => string): string {
   const L: string[] = ['## Competitor time machine'];

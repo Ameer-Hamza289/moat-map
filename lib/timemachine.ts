@@ -22,7 +22,10 @@ import { validate } from './schemas';
 
 const SNAPS_PER_PAGE = Number(process.env.TIMEMACHINE_SNAPSHOTS ?? 5);
 const YEARS_BACK = Number(process.env.TIMEMACHINE_YEARS ?? 3);
-const BACKTEST_MONTHS = Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 12);
+// The backtest forecasts from 18 months ago with a 12-month horizon, so every deadline is at least 6 months
+// in the past and can be settled from versions archived since.
+const BACKTEST_MONTHS = Number(process.env.TIMEMACHINE_BACKTEST_MONTHS ?? 18);
+const BACKTEST_HORIZON = Number(process.env.TIMEMACHINE_BACKTEST_HORIZON ?? 12);
 const LEDGER_DIR = () => process.env.PREDICTIONS_DIR ?? path.join(process.cwd(), '.data', 'predictions');
 const CDX = 'https://web.archive.org/cdx/search/cdx';
 
@@ -367,11 +370,20 @@ ${UNTRUSTED_POLICY}`;
   const v = validate('forecast', PredictionsSchema, await askJson(llm, system, body, 3000));
   const made = new Date().toISOString();
   const names = new Map(usable.map((h) => [norm(h.competitor), h.competitor]));
-  return v.predictions
+  // Cite-or-drop, the deadline must fall inside the forecast window, and "nothing changes" calls are dropped
+  // (they say little and flatter the Brier score). Every drop is counted, so an empty forecast says why.
+  const why = { uncited: 0, window: 0, status_quo: 0, company: 0 };
+  const kept = v.predictions
     .map((p) => ({ ...p, competitor: names.get(norm(p.competitor)) ?? p.competitor, evidence: [...new Set(p.evidence.filter((n) => o.validIds.has(n)))] }))
-    // Cite-or-drop, and the deadline must fall inside the forecast window.
-    .filter((p) => p.evidence.length && names.has(norm(p.competitor)) && p.by.slice(0, 7) > o.asOf.slice(0, 7) && p.by.slice(0, 7) <= until.slice(0, 7))
-    .filter((p) => !STATUS_QUO.test(p.claim)) // "nothing changes" calls say little and flatter the Brier score
+    .filter((p) => {
+      const by = p.by.slice(0, 7);
+      const r = !names.has(norm(p.competitor)) ? 'company' : !p.evidence.length ? 'uncited' : by <= o.asOf.slice(0, 7) || by > until.slice(0, 7) ? 'window' : STATUS_QUO.test(p.claim) ? 'status_quo' : '';
+      if (r) why[r as keyof typeof why]++;
+      return !r;
+    });
+  const dropped = Object.entries(why).filter(([, n]) => n).map(([k, n]) => `${n} ${k.replace('_', '-')}`);
+  if (dropped.length && !kept.length) o.errors?.push(`${h.competitor}: all ${v.predictions.length} predictions dropped (${dropped.join(', ')})`);
+  return kept
     .map((p) => ({
       ...p, by: p.by.slice(0, 7), probability: Math.round(Math.min(0.95, Math.max(0.05, p.probability)) * 100) / 100,
       id: createHash('sha256').update(`${p.competitor}|${p.claim}|${o.asOf}`).digest('hex').slice(0, 12),
@@ -475,8 +487,9 @@ export function brier(preds: Prediction[]): number | null {
  * Backtest: forecast from the history as it stood `months` ago, then judge those calls against what happened since.
  * No extra credits: it reuses the pages the history stage already read.
  */
-export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistory[], o: { today: string; months?: number; validIds: Set<number>; fallback?: LLM | null; errors?: string[] }): Promise<Backtest | null> {
+export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistory[], o: { today: string; months?: number; horizonMonths?: number; validIds: Set<number>; fallback?: LLM | null; errors?: string[] }): Promise<Backtest | null> {
   const months = o.months ?? BACKTEST_MONTHS;
+  const horizon = Math.min(o.horizonMonths ?? BACKTEST_HORIZON, months);
   const cutoff = addMonths(o.today, -months);
   const past = histories.map((h) => asOf(h, cutoff));
   if (!past.some((h) => h.pages.length >= 1) || !histories.some((h) => h.pages.some((p) => p.at > cutoff))) return null;
@@ -484,7 +497,7 @@ export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistor
   const pastIds = new Set(past.flatMap((h) => [...h.pages.map((p) => p.n), ...h.events.map((e) => e.n)]).filter((n): n is number => !!n && o.validIds.has(n)));
   const thin = past.filter((h) => !(h.pages.length >= 2 || h.events.length)).map((h) => `${h.competitor}: fewer than 2 archived versions before ${cutoff}`);
   const errs: string[] = [];
-  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: months, validIds: pastIds, fallback: o.fallback, errors: errs });
+  const preds = await forecast(llm, past, { asOf: cutoff, horizonMonths: horizon, validIds: pastIds, fallback: o.fallback, errors: errs });
   o.errors?.push(...errs.map((e) => `backtest ${e}`));
   const got = new Set(preds.map((p) => p.competitor));
   const none = past.filter((h) => !got.has(h.competitor) && !thin.some((t) => t.startsWith(`${h.competitor}:`)) && !errs.some((e) => e.startsWith(`${h.competitor}:`))).map((h) => `${h.competitor}: no checkable prediction survived the checks`);
@@ -493,7 +506,7 @@ export async function backtest(llm: LLM, judge: LLM, histories: CompetitorHistor
   const judged = await resolve(judge, preds, histories, o.today);
   // Past the horizon, an open call is a miss only if the judge said so; otherwise it stays unresolved.
   const hits = judged.filter((p) => p.status === 'hit').length, misses = judged.filter((p) => p.status === 'miss').length;
-  return { cutoff, horizon: addMonths(cutoff, months), predictions: judged, skipped, scored: hits + misses, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
+  return { cutoff, horizon: addMonths(cutoff, horizon), predictions: judged, skipped, scored: hits + misses, hits, misses, unresolved: judged.length - hits - misses, brier: brier(judged), baselineBrier: 0.25 };
 }
 
 // ---------- 4. Ledger ----------
