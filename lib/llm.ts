@@ -82,11 +82,25 @@ export function providerName(): ProviderName | null {
   return (['groq', 'claude', 'openai'] as ProviderName[]).find(hasKey) ?? null;
 }
 
-export function getLLM(): LLM | null {
+// Worker models for small extraction steps. On Groq each model has its own tokens-per-minute budget,
+// so spreading worker calls over other models keeps the main model free for the big synthesis steps.
+const WORKERS: Partial<Record<ProviderName, string[]>> = {
+  groq: ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'],
+  claude: ['claude-haiku-5-5'],
+};
+
+/**
+ * The configured LLM, or null for Olostep-only mode.
+ * tier 'worker' returns a cheaper model for extraction steps (LLM_WORKER_MODELS, comma-separated, overrides);
+ * pass a different `slot` to rotate between worker models.
+ */
+export function getLLM(tier: 'main' | 'worker' = 'main', slot = 0): LLM | null {
   const p = providerName();
   if (!p) return null;
   const cfg = PROVIDERS[p];
-  const model = process.env.LLM_MODEL?.trim() || (p === 'claude' ? process.env.ANTHROPIC_MODEL : undefined) || cfg.defaultModel;
+  const workers = (process.env.LLM_WORKER_MODELS?.split(',').map((m) => m.trim()).filter(Boolean) ?? WORKERS[p]) ?? [];
+  const main = process.env.LLM_MODEL?.trim() || (p === 'claude' ? process.env.ANTHROPIC_MODEL : undefined) || cfg.defaultModel;
+  const model = tier === 'worker' && workers.length ? workers[slot % workers.length] : main;
   const contextChars = Number(process.env.LLM_CONTEXT_CHARS) || cfg.contextChars;
   if (p === 'claude') return new ClaudeLLM(model, contextChars);
   const baseUrl = (process.env.LLM_BASE_URL?.trim() || cfg.baseUrl)!.replace(/\/$/, '');
@@ -197,8 +211,11 @@ class OpenAICompatLLM implements LLM {
       name: tc.function?.name,
       input: safeJson(tc.function?.arguments),
     }));
-    const text = String(msg.content ?? '').trim();
-    const thinking = typeof msg.reasoning === 'string' ? msg.reasoning : typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined;
+    // Some open models put their reasoning inline as <think>...</think>; keep it out of the answer.
+    const raw = String(msg.content ?? '');
+    const inlineThink = raw.match(/<think>([\s\S]*?)<\/think>/)?.[1];
+    const text = raw.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const thinking = typeof msg.reasoning === 'string' ? msg.reasoning : typeof msg.reasoning_content === 'string' ? msg.reasoning_content : inlineThink?.trim();
     return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
   }
 

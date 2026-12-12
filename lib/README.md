@@ -1,0 +1,105 @@
+# Backend: AI agents + Olostep
+
+Everything server-side lives in `lib/`. The API routes in `app/api/` are thin wrappers that stream what these functions yield.
+
+## API routes
+
+| Route | Body | Returns | Code |
+| --- | --- | --- | --- |
+| `POST /api/strategy` | `{ startup }`, a URL or name | NDJSON stream; `final` carries the strategy brief and structured data | `strategy.ts` |
+| `POST /api/research` | `{ company }` | NDJSON stream; `final` carries the cited company report | `company.ts` |
+| `POST /api/compare` | `{ a, b }` | NDJSON stream; `final` carries the comparison and both reports | `compare.ts` |
+| `POST /api/outreach` | `{ company, report, sender }` | JSON `{ subject, body, writer, credits }` | `outreach.ts` |
+| `POST /api/agent` | `{ goal }` | NDJSON stream; a general web-research agent (starter kit) | `agent.ts` / `pipeline.ts` |
+
+All routes run on the Node runtime. Streaming routes set `maxDuration = 300`.
+
+## The strategy agent (`strategy.ts`)
+
+`runStrategy(input)` is an async generator. It yields `tool_call` and `tool_result` events while it works, and a `final` event at the end.
+
+| # | Agent step | Olostep | LLM |
+| --- | --- | --- | --- |
+| 1 | **Own-site reader**: resolve a name to a URL if needed, map the site, pick home/pricing/product/about with `pickPages()`, then scrape | `searches` (name only), `maps`, `scrapes` | worker model: product profile JSON |
+| 2 | **Competitor finder**: ask for the closest direct competitors with domains. Falls back to an "alternatives" search. A re-run reuses the competitors from the last snapshot. | `answers` (`json_format`) | none |
+| 3 | **Competitor researcher**, run for each competitor in parallel: map, pricing/product pages, launch-news search | `maps`, `scrapes`, `searches` | worker models, rotated: positioning, features, pricing, launches, strengths, weaknesses |
+| 4 | **Complaint miner**: search review and forum sites for you and for competitors, with page content included | `searches` + `scrape_options` + `include_domains` | worker model: complaints, each tied to a source; retries on the second worker |
+| 5 | **Gap analyst**: feature gaps, switching and pricing opportunities, and 5–7 ideas rated impact/effort/confidence (1–5) | none | main model, JSON |
+| 6 | **Critic** (code): removes citation ids that don't exist, then drops any gap, opportunity or idea left without evidence. Ideas are ranked by `impact × confidence ÷ effort`. | none | none |
+| 7 | **Implementation planner** for the top `STRATEGY_PLANS` ideas: goal, phases with steps and durations, bottlenecks → solutions, metrics, first week | none | main model, JSON |
+| 8 | **Watcher**: save a snapshot to `.data/strategy/<host>.json` and diff it against the last one. Reports price-point changes, launches with new source URLs, and new complaint themes. | none | none |
+
+Every page Olostep reads becomes a numbered source. The LLM may only cite those numbers, and `renderReport()` builds the markdown from the structured JSON, so the format is stable.
+
+**Without an LLM key:**
+- Olostep `llm_extract` profiles the product and the competitors.
+- Olostep Answers writes the gap analysis and the plans.
+
+## Other agents
+
+- **`company.ts`, company research.** It runs search → map → parallel scrapes, a news search and a hiring-signals `llm_extract`. A tool-use writer agent (`agent.ts`) then writes the cited report and can call Olostep tools to fill gaps. The citation critic in `critic.ts` removes uncited bullets.
+- **`compare.ts`.** Researches both companies (reusing the cache), then writes a side-by-side comparison with `[A n]`/`[B n]` citations.
+- **`outreach.ts`.** Writes an email from the report only.
+- **`agent.ts`.** A provider-neutral tool-use loop. It enforces the step and credit caps, runs tools in parallel, trims tool results to fit the model's context, and retries once with smaller results on a 413.
+
+## Olostep client (`olostep.ts`)
+
+| Helper | Endpoint | Credits |
+| --- | --- | --- |
+| `searchWeb(q, {limit, scrape, includeDomains})` | `POST /v1/searches` | 15 (+~1 per result when scraping) |
+| `mapSite(url, query, topN)` | `POST /v1/maps` | 1 |
+| `readUrl(url)` | `POST /v1/scrapes` (markdown) | 1 |
+| `extractFromUrl(url, schema, prompt)` | `POST /v1/scrapes` with `llm_extract` | 10 |
+| `quickAnswer(task, shape)` / `olo('/answers', …)` | `POST /v1/answers` | 20 |
+| `crawlSite`, `retrieveContent`, `creditsInfo` | `/v1/crawls`, `/v1/retrieve`, `/v1/user/credits/info` | |
+
+The client also handles:
+- Retries on 429 and 5xx.
+- An **in-memory cache** keyed by endpoint and body, so repeat calls are free.
+- `parseJsonContent()`, because `json_content` arrives as a string.
+- `OLOSTEP_MOCK=1`, which returns fake data.
+
+Every agent step reports its credits, and runs stop spending at their cap.
+
+## LLM adapter (`llm.ts`)
+
+There is one `chat()` interface for every provider: system prompt, messages, optional tools, and optional JSON mode.
+
+| Provider | Key | Main model | Worker models |
+| --- | --- | --- | --- |
+| Groq (default) | `GROQ_API_KEY` | `openai/gpt-oss-120b` | `openai/gpt-oss-20b`, `qwen/qwen3.8-27b` |
+| Claude | `ANTHROPIC_API_KEY` | `claude-opus-5-5` (adaptive thinking) | `claude-haiku-5-5` |
+| OpenAI-compatible | `OPENAI_API_KEY` + `LLM_BASE_URL` | `gpt-5` | same as main |
+
+How the adapter works:
+- **Tiers:** `getLLM('main')` is used for gap analysis, plans and report writing. `getLLM('worker', slot)` is used for extraction, and the slot rotates across worker models.
+- **Why workers:** Groq's free tier allows about 8k tokens per minute *per model*, so spreading extraction across models runs it in parallel without hitting 429s.
+- **Prompt size:** inputs are trimmed to `contextChars` (13,000 characters for Groq).
+- **Rate limits:** 429s are waited out using `retry-after`.
+- **Groq JSON errors:** when Groq rejects invalid JSON (`json_validate_failed`), the call retries in plain mode and parses leniently.
+- **Model output:** `<think>` tags and 【n】 citations are normalized.
+
+## Environment variables
+
+| Var | Default | Notes |
+| --- | --- | --- |
+| `OLOSTEP_API_KEY` | (required) | |
+| `GROQ_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | | The first one with a real key wins, unless `LLM_PROVIDER` is set |
+| `LLM_PROVIDER` | auto | `groq`, `claude`, `openai` or `none` (Olostep-only) |
+| `LLM_MODEL`, `LLM_WORKER_MODELS` | per provider | `LLM_WORKER_MODELS` is comma-separated |
+| `LLM_CONTEXT_CHARS` | 13000 Groq / 80000 Claude | |
+| `STRATEGY_COMPETITORS` | `3` | Competitors to research |
+| `STRATEGY_PLANS` | `3` | Ideas that get an implementation plan |
+| `STRATEGY_MAX_CREDITS` | `250` | Hard Olostep cap per strategy run |
+| `STRATEGY_DATA_DIR` | `.data/strategy` | Where snapshots are saved for change tracking |
+| `COMPANY_MAX_CREDITS` | `100` | Cap per company research run |
+| `COMPANY_EXTRA_PAGES`, `COMPANY_AGENT_STEPS` | `3`, `4` | |
+| `OLOSTEP_MOCK` | off | `1` returns fake Olostep data |
+
+## Testing
+
+```bash
+npm run smoke        # key checks: Olostep, Groq, Claude
+npx tsc --noEmit
+curl -N -X POST localhost:3000/api/strategy -H 'Content-Type: application/json' -d '{"startup":"cal.com"}'
+```
