@@ -87,7 +87,7 @@ describe('exports', () => {
     expect(md).toContain('## This week');
     expect(md).toContain('## Recommended next steps');
     expect(md).toContain(`- [x] ${items[0].text}`);
-    expect(md).toMatch(/- \[ \] Book five customer calls _\(What should we do first\? · Medium priority\)_/);
+    expect(md).toMatch(/- \[x\] Book five customer calls _\(What should we do first\? · Medium priority\)_/);
     expect(md.match(/^- \[[ x]\] /gm)).toHaveLength(items.length);
   });
 
@@ -113,17 +113,16 @@ describe('exports', () => {
 });
 
 describe('ActionItems panel', () => {
-  it('renders the count and both export buttons, collapsed by default', () => {
+  it('renders the count and both export buttons', () => {
     const html = renderToString(createElement(ActionItems, { turns: [strategy], subject: 'Acme' }));
     const n = actionItemsOf([strategy]).length;
     expect(html).toContain('Action items');
     expect(html).toContain(`0/${n} done`);
     expect(html).toContain('Page (.md)');
     expect(html).toContain('Database (.csv)');
-    expect(html).not.toContain('type="checkbox"');
   });
   it('lists the items when open', () => {
-    const html = renderToString(createElement(ActionItems, { turns: [strategy], subject: 'Acme', defaultOpen: true }));
+    const html = renderToString(createElement(ActionItems, { turns: [strategy], subject: 'Acme' }));
     expect(html).toContain('This week');
     expect(html).toContain('Export seat counts per team');
     expect(html).toContain('type="checkbox"');

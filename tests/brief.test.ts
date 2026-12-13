@@ -90,3 +90,13 @@ describe('Brief', () => {
     expect(html).toContain('id="plan-0"');
   });
 });
+
+import { quadrantOf } from '../app/analyze/brief-data';
+describe('quadrantOf', () => {
+  it('sorts ideas by impact and effort', () => {
+    expect(quadrantOf({ impact: 4, effort: 1 })).toBe('quick');
+    expect(quadrantOf({ impact: 5, effort: 3 })).toBe('bet');
+    expect(quadrantOf({ impact: 2, effort: 2 })).toBe('extra');
+    expect(quadrantOf({ impact: 2, effort: 4 })).toBe('skip');
+  });
+});
