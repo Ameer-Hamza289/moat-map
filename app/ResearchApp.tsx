@@ -399,8 +399,8 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   if (!turns.length) return (
     <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
       <div className="text-center">
-        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>See where your business can win</h1>
-        <p className={`mt-2.5 ${muted}`}>Enter your website or describe your business.</p>
+        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Where can you win?</h1>
+        <p className={`mt-2.5 ${muted}`}>Tell us about your business. We’ll research your competition and find the gaps worth taking.</p>
       </div>
       {composer}
     </section>
