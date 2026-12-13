@@ -4,6 +4,7 @@
 import type { Idea, Plan } from '../../lib/strategy';
 import { planFor, rankIdeas } from './brief-data';
 import type { Turn } from './chat';
+import type { PlanUpdate } from '../../lib/followup';
 
 export type ItemKind = 'week' | 'next' | 'step' | 'blocker' | 'idea';
 export type Priority = 'High' | 'Medium' | 'Low';
@@ -14,12 +15,13 @@ export type ActionItem = {
   priority: Priority;
   from: string; // the idea or question it came from
   phase?: string;
+  held?: boolean; // its idea was put on hold in a later follow-up
 };
 
 /** Display and export order, with the heading each group gets. */
 export const GROUPS: { kind: ItemKind; label: string }[] = [
-  { kind: 'week', label: 'This week' },
   { kind: 'next', label: 'Recommended next steps' },
+  { kind: 'week', label: 'This week' },
   { kind: 'step', label: 'Plan steps' },
   { kind: 'blocker', label: 'Blockers to clear' },
   { kind: 'idea', label: 'Ideas to scope' },
@@ -106,7 +108,10 @@ export function actionItemsOf(turns: Turn[]): ActionItem[] {
     const f = t.final;
     if (!f) continue;
     if (f.strategy) raw.push(...fromStrategy(f.strategy));
-    else {
+    else if (f.update?.actions?.length) {
+      // Newest update first (each later one goes in front), its own tasks in the order given.
+      raw.unshift(...f.update.actions.map((a: PlanUpdate['actions'][number]) => ({ text: plain(a.text), kind: 'next' as const, priority: a.priority ?? 'Medium', from: plain(f.update.focus || f.update.decision).slice(0, 120), phase: a.when })));
+    } else {
       const from = plain(t.kind === 'compare' ? `${t.text} vs ${t.b}` : t.text).slice(0, 120);
       const texts = [f.text, ...(f.reports ?? []).map((r: { text: string }) => r.text)].filter((x) => typeof x === 'string');
       for (const md of texts) for (const text of itemsFromMarkdown(md)) raw.push({ text, kind: 'next', priority: 'Medium', from });
@@ -120,12 +125,21 @@ export function actionItemsOf(turns: Turn[]): ActionItem[] {
     seen.add(key);
     items.push({ ...r, id: hash(key) });
   }
+  // Ideas the latest plan update paused: their items drop to Low and say so.
+  const held = new Set((latestUpdate(turns)?.on_hold ?? []).map(norm));
+  for (const it of items) if (it.kind !== 'next' && held.has(norm(it.from))) { it.held = true; it.priority = 'Low'; }
   const g = (k: ItemKind) => GROUPS.findIndex((x) => x.kind === k);
   const p = { High: 0, Medium: 1, Low: 2 };
   return items
     .map((it, i) => ({ it, i }))
-    .sort((a, b) => g(a.it.kind) - g(b.it.kind) || p[a.it.priority] - p[b.it.priority] || a.i - b.i)
+    .sort((a, b) => g(a.it.kind) - g(b.it.kind) || Number(!!a.it.held) - Number(!!b.it.held) || (a.it.kind === 'next' ? 0 : p[a.it.priority] - p[b.it.priority]) || a.i - b.i)
     .map((x) => x.it);
+}
+
+/** The newest follow-up that changed the plan, if any. */
+export function latestUpdate(turns: Turn[]): (PlanUpdate & { at: number }) | undefined {
+  const t = [...turns].reverse().find((x) => x.final?.update?.decision);
+  return t && { ...t.final.update, at: t.startedAt };
 }
 
 // ---------- Exports ----------

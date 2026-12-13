@@ -77,8 +77,20 @@ export function briefContext(b: Brief, maxChars: number): string {
 }
 
 const ANSWER_SYSTEM = `You answer a founder's follow-up question using ONLY the strategy brief in the <source> block (their startup, competitors, gaps, ranked ideas, plans). "We"/"our" means the founder's startup. Be specific and concise (under 250 words, Markdown allowed). Return JSON:
-{"enough": boolean (false if answering well needs facts the brief does not have, such as fresh news or a competitor not in it), "answer": string (Markdown; when enough is false, still give what the brief does say)}
+{"enough": boolean (false if answering well needs facts the brief does not have, such as fresh news or a competitor not in it), "answer": string (Markdown; when enough is false, still give what the brief does say; never put line breaks inside a table cell),
+ "update": null, or when the founder's message changes priorities or the plan (new facts about their customers, team, budget, or a decision): {"decision": one sentence on what changes, "focus": the idea or work to lead with now (use a brief idea title when one fits), "on_hold": [brief idea titles, copied exactly, to pause], "actions": [{"text": short imperative task, "priority": "High"|"Medium"|"Low", "when": e.g. "Week 1"}] (3-8 tasks)}}
 ${UNTRUSTED_POLICY}`;
+
+export type PlanUpdate = { decision: string; focus: string; on_hold: string[]; actions: { text: string; priority: 'High' | 'Medium' | 'Low'; when?: string }[] };
+
+const UpdateSchema = z.object({
+  decision: z.string().trim().min(1).max(400),
+  focus: z.string().trim().max(200).default(''),
+  on_hold: z.array(z.string().max(200)).max(10).default([]),
+  actions: z.array(z.object({ text: z.string().trim().min(3).max(240), priority: z.enum(['High', 'Medium', 'Low']).catch('Medium'), when: z.string().max(40).optional() })).max(12).default([]),
+});
+/** The answer model's plan change, or undefined when it made none (or sent something malformed). */
+export const parseUpdate = (raw: unknown): PlanUpdate | undefined => (raw ? UpdateSchema.safeParse(raw).data : undefined);
 
 export type FollowUpOptions = {
   /** Goal for the web agent (question + brief context), built by the client as before the router. */
@@ -129,15 +141,15 @@ export async function* runFollowUp(question: string, brief: Brief, need: FollowN
   // cheapest?" is in the brief), and the answer model says when the brief really can't answer (fresh news).
   if ((need === 'brief' || need === 'web') && llm) {
     yield { type: 'tool_call', id: 'answer', name: 'answer_from_brief', input: { question: question.slice(0, 200) } };
-    let parsed: { enough: boolean; answer: string } | null = null;
+    let parsed: { enough: boolean; answer: string; update?: PlanUpdate } | null = null;
     try {
-      const res = await llm.chat({ system: ANSWER_SYSTEM, messages: [{ role: 'user', content: `${fence('brief', 'strategy brief', briefContext(brief, Math.floor(llm.contextChars * 0.7)))}\n\nQuestion: ${question}` }], json: true, maxTokens: 1200 });
+      const res = await llm.chat({ system: ANSWER_SYSTEM, messages: [{ role: 'user', content: `${fence('brief', 'strategy brief', briefContext(brief, Math.floor(llm.contextChars * 0.7)))}\n\nQuestion: ${question}` }], json: true, maxTokens: 1800 });
       const j = parseJsonObject(res.text);
-      parsed = { enough: j?.enough !== false, answer: String(j?.answer ?? '').trim() };
+      parsed = { enough: j?.enough !== false, answer: String(j?.answer ?? '').trim(), update: parseUpdate(j?.update) };
     } catch {}
     const ok = !!parsed?.answer && parsed.enough;
     yield { type: 'tool_result', id: 'answer', name: 'answer_from_brief', summary: ok ? 'Answered from the saved brief' : 'The brief does not cover this; researching the web', credits: 0, ok };
-    if (ok) { yield { type: 'final', text: parsed!.answer, sources: [], credits: 0, steps: 1 }; return; }
+    if (ok) { yield { type: 'final', text: parsed!.answer, sources: [], credits: 0, steps: 1, ...(parsed!.update && { update: parsed!.update }) }; return; }
   }
 
   yield* escalate(web, goal);

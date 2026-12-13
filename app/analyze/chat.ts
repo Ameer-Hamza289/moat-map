@@ -76,3 +76,24 @@ export function httpError(status: number, kind: TurnKind): string {
   if (status === 429) return 'Too many requests. Wait a moment and try again.';
   return 'Something went wrong on our side. Try again.';
 }
+
+/** The newest strategy turn that finished, the one the Report tab shows. */
+export const latestReport = (turns: Turn[]): Turn | undefined =>
+  [...turns].reverse().find((t) => t.kind === 'strategy' && t.final?.strategy);
+
+export type SinceVisit = { at: number; turns: number; changes: string[]; events: { competitor: string; at: string; what: string }[] };
+
+/** What happened in this chat since `lastSeen` (ms): new turns, the newest report's "since last run" changes if it ran after,
+ *  and competitor changes archived after that time. Null on a first visit, so the tab doesn't claim everything is new. */
+export function sinceLastVisit(turns: Turn[], lastSeen: number | null): SinceVisit | null {
+  if (lastSeen == null) return null;
+  const r = latestReport(turns);
+  const st = r?.final?.strategy;
+  const iso = new Date(lastSeen).toISOString();
+  return {
+    at: lastSeen,
+    turns: turns.filter((t) => t.startedAt > lastSeen).length,
+    changes: r && r.startedAt > lastSeen ? (st.changes ?? []) : [],
+    events: (st?.timemachine?.histories ?? []).flatMap((h: any) => h.events.filter((e: any) => e.at > iso).map((e: any) => ({ competitor: h.competitor, at: e.at, what: e.what }))),
+  };
+}
