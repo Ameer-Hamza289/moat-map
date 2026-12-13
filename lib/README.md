@@ -10,9 +10,36 @@ Everything server-side lives in `lib/`. The API routes in `app/api/` are thin wr
 | `POST /api/research` | `{ company }` | NDJSON stream; `final` carries the cited company report | `company.ts` |
 | `POST /api/compare` | `{ a, b }` | NDJSON stream; `final` carries the comparison and both reports | `compare.ts` |
 | `POST /api/outreach` | `{ company, report, sender }` | JSON `{ subject, body, writer, credits }` | `outreach.ts` |
-| `POST /api/agent` | `{ goal }` | NDJSON stream; a general web-research agent (starter kit) | `agent.ts` / `pipeline.ts` |
+| `POST /api/agent` | `{ goal }` | NDJSON stream; the web-research agent used for follow-ups that need fresh facts | `agent.ts` / `pipeline.ts` |
+
+Supporting routes:
+
+| Route | What it does | Code |
+| --- | --- | --- |
+| `GET /api/chats`, `PUT /api/chats/:id` | List the user's chats for the sidebar; save a chat (`{ title, turns }`) | `db.ts` |
+| `GET /api/usage` | `{ left, limit }`: the user's credits left today | `limits.ts` |
+| `POST /api/feedback` | `{ type, message?, rating? }`: a message, a 1-5 star rating, or both | `ratings.ts`, `db.ts` |
+| `GET /api/auth/google`, `GET /api/auth/callback`, `POST /api/auth/logout` | Google sign-in (OAuth code flow with PKCE) and sign-out | `auth.ts` |
+| `POST /api/auth/admin` | Admin email and password sign-in | `auth.ts` |
+| `/api/notion`, `/api/notion/connect`, `/api/notion/callback` | Direct Notion connection. Built but switched off in the UI (`NOTION_ENABLED = false`); action items export as files instead | `notion.ts` |
 
 All routes run on the Node runtime. Streaming routes set `maxDuration = 300`.
+
+## Modules
+
+| File | Role |
+| --- | --- |
+| `strategy.ts` | The strategy pipeline (below) |
+| `router.ts`, `dispatch.ts` | Input router ([ADR 0014](../docs/adr/0014-input-router-before-the-pipeline.md)) and the route → agent dispatch |
+| `followup.ts` | Follow-ups on a brief: answer from the brief, plan one idea, or escalate to web research |
+| `agent.ts`, `tools.ts`, `pipeline.ts` | The capped web-research tool loop, its five read-only Olostep tools, and its Olostep-only fallback |
+| `company.ts`, `compare.ts`, `outreach.ts` | Company research, side-by-side compare, outreach email |
+| `voice.ts`, `timemachine.ts`, `critic.ts`, `guard.ts` | Complaint verification, competitor history, cite-or-drop, prompt-injection defense |
+| `olostep.ts`, `llm.ts`, `pricing.ts` | Olostep client, LLM adapter with failover, token prices |
+| `telemetry.ts`, `schemas.ts`, `store.ts`, `stream.ts` | Run ledger and spans, zod contracts, checkpoints/snapshots/traces, NDJSON streaming |
+| `limits.ts` | Abuse limits and daily quotas ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
+| `auth.ts`, `admin.ts`, `password.ts` | Sessions and roles, admin helpers and audit log, scrypt hashing (used only by `seed:admin`) |
+| `db.ts`, `ratings.ts`, `notion.ts`, `env.ts`, `config.ts` | MongoDB collections, star ratings, the switched-off Notion client, env check, product config |
 
 ## The strategy agent (`strategy.ts`)
 
@@ -133,6 +160,13 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `LLM_CIRCUIT_MS` | `60000` | How long a failed provider is skipped |
 | `LLM_TRIES` | `6` | Tries per LLM call before it counts as an outage |
 | `LLM_MAX_429_WAITS` | `2` | Times the last model in the chain waits out a 429 (models with a backup hand over at once) |
+| `ANTHROPIC_MODEL` | provider default | Main model when the provider is Claude (`LLM_MODEL` wins) |
+| `LLM_RETRY_BASE_MS` | `1000` | Base delay for LLM retry backoff |
+| `LLM_USD_PER_M_IN` / `LLM_USD_PER_M_OUT` | `0` | Token prices for models missing from `pricing.ts`, for the cost report |
+| `AGENT_MAX_STEPS` / `AGENT_MAX_CREDITS` | `10` / `120` | Web-research agent: model turns and credit cap (also capped by today's quota) |
+| `PIPELINE_EXTRACT_PAGES` | `2` | Pages the Olostep-only fallback runs `llm_extract` on (10 credits each) |
+| `TIMEMACHINE_SNAPSHOTS` / `TIMEMACHINE_YEARS` | `6` / `3` | Archived versions per page, and how far back |
+| `TIMEMACHINE_BACKTEST_MONTHS` / `TIMEMACHINE_BACKTEST_HORIZON` | `18` / `12` | The backtest forecasts from this many months ago, over this horizon |
 | `VOICE_REDDIT_PER_COMPANY` | `2` | Reddit threads per company in the one combined Reddit search (15 credits + 1 per thread); `0` turns it off |
 
 ## Testing

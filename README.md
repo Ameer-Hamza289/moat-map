@@ -232,7 +232,7 @@ The full architecture write-up, with C4 levels and the cost model, is in [docs/A
 ### How spend is controlled
 
 1. **Reserve before you send.** `olo()` reserves each call's worst-case credits on the run ledger and throws `BudgetExceeded` past the cap, before the request leaves ([ADR 0007](docs/adr/0007-budget-guardrail-before-the-call.md)). The tool loop does the same per turn (`estimateToolCredits()`), so a turn with parallel searches can't overshoot. Optional calls ask `canSpend()` first and are skipped when the budget is tight.
-2. **A finish reserve.** Gathering stages stop early enough to leave 40 credits (`STRATEGY_FINISH_RESERVE`, at most a quarter of the cap) for the analysis and plans, whose fallback is a 20-credit Answers call. In production traces, before this existed, about 70% of one day's spend (1,427 of 2,035 credits) went to runs that gathered 233–250 of 250 credits and then died on the fallback ([PR #28](https://github.com/Ameer-Hamza289/olostep-agent-kit/pull/28)).
+2. **A finish reserve.** Gathering stages stop early enough to leave 40 credits (`STRATEGY_FINISH_RESERVE`, at most a quarter of the cap) for the analysis and plans, whose fallback is a 20-credit Answers call. In production traces, before this existed, about 70% of one day's spend (1,427 of 2,035 credits) went to runs that gathered 233–250 of 250 credits and then died on the fallback ([PR #28](https://github.com/Ameer-Hamza289/moat-map/pull/28)).
 3. **Cheapest endpoint per job.** A scrape is 1 credit and `llm_extract` is 10, so pages are scraped and extraction runs on the LLM. `maps` with `search_query` (1 credit) replaces crawling. Answers (20) is used once, for competitor discovery, where web grounding is worth it. Launch-news searches don't scrape, since titles are enough.
 4. **Cache and in-flight dedupe.** Identical Olostep calls are served from a bounded in-memory cache (24 h TTL, 2,000 entries) at 0 credits, and identical calls already in flight share one request. A URL gets one citation id per run.
 5. **Resume, don't redo.** A retried run reloads its checkpoint, so finished stages cost nothing the second time.
@@ -341,6 +341,7 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 ### Quick start
 
 ```bash
+git clone https://github.com/Ameer-Hamza289/moat-map.git && cd moat-map
 npm install
 cp .env.example .env.local   # add OLOSTEP_API_KEY, GROQ_API_KEY, Google sign-in vars, MONGODB_URI
 npm run env:check            # names what's missing or risky (values are never printed)
