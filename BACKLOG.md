@@ -43,7 +43,7 @@ Agreed work that is deferred past the current milestone. Each item says why it m
 
 | Item | Why | Effort | Credits |
 | --- | --- | --- | --- |
-| **Export action items to Notion.** Push each plan's first-week tasks into a Notion database. | Saves copying the plan by hand. Low priority: useful, but not an edge. | 1.5 h | 0 |
+| **Send action items straight to Notion (future).** The chat already exports its action items as a Notion-importable page (.md) or database (.csv) from the Action items panel. Pushing them over the Notion API needs the OAuth connection in `lib/notion.ts`, which is built but switched off (`NOTION_ENABLED = false` in `app/analyze/notion-client.ts`) because Notion's consent page stalls after Allow access. | Saves the import step. Low priority: the file export covers the need. | 1.5 h | 0 |
 
 ## Architecture checklist gaps
 

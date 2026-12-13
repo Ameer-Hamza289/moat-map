@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
+import ActionItems from './analyze/ActionItems';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
 import { connectNotion, NOTION_ENABLED } from './analyze/notion-client';
@@ -371,6 +372,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     <section className="mx-auto flex min-h-[calc(100dvh-6.5rem)] w-full max-w-[820px] flex-col">
       <h1 className="sr-only">Analysis of {subjectOf(turns)}</h1>
       <div className="flex-1 pt-6 pb-10">
+        <ActionItems turns={turns} subject={subjectOf(turns)} chatId={idRef.current} />
         <Thread
           turns={turns} hasLlm={hasLlm}
           onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
