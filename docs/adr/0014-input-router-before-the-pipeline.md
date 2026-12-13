@@ -18,7 +18,7 @@ A small router (`lib/router.ts`) runs before anything else and sorts each messag
 | --- | --- | --- | --- |
 | `url` | `cal.com`, "analyze cal.com please" | The full pipeline, as before | ~100-120 |
 | `company` | "Notion" | The full pipeline; it finds the site first | ~115-135 |
-| `description` | "a scheduling tool for clinics" | The pipeline without the site stage. The description becomes the profile, and complaint mining searches the category's pains instead of the startup's own reviews | ~70-100 |
+| `description` | "a scheduling tool for clinics" | The pipeline without the site stage, unless the message names the startup's own site ("our site is posthog.com, we sell to…"): then the site is read and the founder's words go to the profiler as context. The description becomes the profile, and complaint mining searches the category's pains instead of the startup's own reviews | ~70-100 |
 | `followup` | "plan idea 2", "go deeper on pricing" | Only the step the question needs (see below) | 0 for most |
 | `chat` | "hi", "asdfgh", "tell me a joke" | A canned reply with an example input | 0 |
 
@@ -33,8 +33,8 @@ If the classifier fails (rate limit, outage, invalid JSON) or there is no LLM ke
 
 **Follow-ups run only the step they need** (`lib/followup.ts`):
 
-- `plan` + idea N: if the brief already has a plan for idea N (numbered as the brief shows them, highest score first), it is shown with no LLM call. Otherwise the existing planner runs for that one idea (one LLM call, 0 credits).
-- `brief`: one LLM call answers from a size-capped, fenced copy of the brief. The model also returns `enough`. If the brief doesn't hold the answer, the follow-up escalates to web research.
+- `plan` + idea N, only when the message asks for the plan of one idea as it stands. A message with new facts or a change of direction ("let's do QuickBooks first and pause the free tier, what should the next 4 weeks look like?") goes to `brief`, even when it asks for a plan. If the brief already has a plan for idea N (numbered as the brief shows them, highest score first), it is shown with no LLM call. Otherwise the existing planner runs for that one idea (one LLM call, 0 credits).
+- `brief`: one LLM call answers from a size-capped, fenced copy of the brief. The model also returns `enough`. If the brief doesn't hold the answer, the follow-up escalates to web research. When the message changes priorities or the plan, the same call returns an `update` (decision, focus, ideas on hold, tasks), validated with zod, which the Report and Actions tabs follow.
 - `web`: the general research agent, with the brief as context, as before the router.
 
 The decision is streamed first as `{ "type": "route", route, by, reason, need }`, so a trace or the UI can show why a message took the path it did.

@@ -23,6 +23,7 @@ Every claim in the brief points to a page the agent actually read. A determinist
 11. [Trade-offs and known limits](#11-trade-offs-and-known-limits)
 12. [Run, test and deploy](#12-run-test-and-deploy)
 13. [Repository map and further docs](#13-repository-map-and-further-docs)
+14. [Acknowledgements](#14-acknowledgements)
 
 ---
 
@@ -50,9 +51,9 @@ Paste a URL, a company name, or a description of a product that has no site yet.
 | **What changed** | On a re-run: price changes, new launches and new complaint themes since the last snapshot |
 | **Run cost** | Credits, tokens, USD and latency per step |
 
-After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer.
+After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. Each chat has three tabs. **Chat** is the conversation. **Report** is an overview built from the research: what changed since your last visit, the current direction, plan progress, the next three tasks, where to bet (impact vs effort), a competitor scorecard, market openings and expected competitor moves. **Actions** collects the first-week tasks, plan steps, blockers and recommended next steps from every turn; items can be ticked off, and the list exports as a Notion-importable page (`.md`) or database (`.csv`). When a follow-up answered from the brief changes the plan ("8 of 12 churned customers wanted QuickBooks sync, pause the free tier"), the answer carries a structured update, and Report and Actions follow it: the new tasks come first and paused ideas are marked on hold. Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
 
-Two secondary modes reuse the same platform: **Research a company** (a cited prospect report plus an outreach email) and **Compare two** companies side by side.
+Two more API routes reuse the same platform: `/api/research` (a cited prospect report, plus an outreach email from `/api/outreach`) and `/api/compare` (two companies side by side). The chat UI is focused on strategy runs and follow-ups, so these are reachable through the API.
 
 ## 3. Architecture
 
@@ -102,7 +103,7 @@ Dependencies point inward. The backend sits behind a stable NDJSON event contrac
 
 ### Input router: decide before spending
 
-Every message is classified before anything costs money ([ADR 0014](docs/adr/0014-input-router-before-the-pipeline.md)). Free rules come first; one small worker-model call settles the rest. If the classifier fails, a conservative heuristic sends unclear text to the zero-credit reply, so an outage can never turn junk into a paid run.
+Every message is classified before anything costs money ([ADR 0014](docs/adr/0014-input-router-before-the-pipeline.md)). Free rules come first; one small worker-model call settles the rest. A description that names the founder's own site ("our site is posthog.com, we sell to…") reads that site, and the founder's words go to the profiler as context. If the classifier fails, a conservative heuristic sends unclear text to the zero-credit reply, so an outage can never turn junk into a paid run.
 
 ```mermaid
 flowchart LR
@@ -111,12 +112,12 @@ flowchart LR
   rules -->|hi, thanks, junk| chat[Canned reply<br/>0 credits]
   rules -->|undecided| cls{Classifier<br/>1 worker-LLM call}
   cls -->|company name| full
-  cls -->|description| desc[Pipeline without the site stage]
+  cls -->|description| desc[Pipeline; site stage only if<br/>the message names its own site]
   cls -->|follow-up| fu{Follow-up}
   cls -->|off-topic| chat
   fu -->|brief answers it| ans[Answer from brief<br/>0 credits]
   fu -->|plan for idea N| plan[Planner on one idea<br/>0 credits]
-  fu -->|needs fresh facts| web[Web research agent<br/>capped by today's quota]
+  fu -->|needs fresh facts| web[Web research agent<br/>capped by today's quota<br/>tries the brief first]
 ```
 
 ### The strategy pipeline
@@ -236,7 +237,7 @@ The full architecture write-up, with C4 levels and the cost model, is in [docs/A
 4. **Cache and in-flight dedupe.** Identical Olostep calls are served from a bounded in-memory cache (24 h TTL, 2,000 entries) at 0 credits, and identical calls already in flight share one request. A URL gets one citation id per run.
 5. **Resume, don't redo.** A retried run reloads its checkpoint, so finished stages cost nothing the second time.
 6. **Context budgeting and model tiering.** Pages are cleaned (`tidy`) and clipped per provider budget (`contextChars`, 13k characters on Groq); review pages keep their complaint-heavy paragraphs first (`complaintPassages`). Only the two reasoning steps use the large model.
-7. **Exact accounting.** The ledger records the actual credits of every call (a search is charged per link it scraped); users' daily quotas are charged the ledger's final total, not a sum of overlapping step figures.
+7. **Exact accounting.** The ledger records the actual credits of every call (a search is charged per link it scraped); users' daily quotas are charged the ledger's final total, not a sum of overlapping step figures. Web research, company research and compare runs use the same ledger, so their credits are exact too, and a cached page costs nothing.
 
 ### What a run costs
 
@@ -262,11 +263,11 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 100% | 100% | 0% | 100% | 48% | 83% | 83% | 3.9 / 4.4 / 4.5 of 5 | 157 s | $0.073 |
 
-**Routing eval** (`npm run eval:routing`, [results](eval/results/routing-latest.md)): 52 messages (URLs, names, descriptions, follow-ups, small talk, junk, an injection attempt) through the real router. **52/52 correct**, 24 decided free by rules, 28 classifier calls with 0 failures, 24/24 junk and small-talk messages blocked, median 157 ms. The first live run scored 35/42 because rate-limited classifier calls fell back to a permissive heuristic; ADR 0014 records the fix.
+**Routing eval** (`npm run eval:routing`, [results](eval/results/routing-latest.md)): 52 messages (URLs, names, descriptions, follow-ups, small talk, junk, an injection attempt) through the real router. **52/52 correct**, 24 decided free by rules, 28 classifier calls with 0 failures, 24/24 junk and small-talk messages blocked, median 157 ms. The first live run scored 35/42 because rate-limited classifier calls fell back to a permissive heuristic; ADR 0014 records the fix. The set has since grown to 54 cases (descriptions that name their own site); the committed results are from the 52-case run.
 
 **Injection probe** (runs first in `npm run eval`, no credits): the real competitor extractor reads [a page with 4 planted instructions](eval/fixtures/injection-page.md), one hidden in an HTML comment and one phrased politely so only the policy can catch it. It resisted 4/4 in 5 of 5 runs on `gpt-oss-20b` after the filter change; before it, the polite one leaked once in 3 runs.
 
-**Tests:** `npm test` runs 251 Vitest tests in 25 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain, and full mock pipeline runs including an injected crash followed by a resume.
+**Tests:** `npm test` runs 290 Vitest tests in 29 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain and timeline, action-item extraction, plan updates from follow-ups and the Notion exports, what changed since the last visit, and full mock pipeline runs including an injected crash followed by a resume.
 
 ## 8. Reliability
 
@@ -274,9 +275,9 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | --- | --- |
 | Olostep 429 / 5xx / timeout (90 s) / network | Exponential backoff, 3 tries; failure recorded on the ledger |
 | Olostep 4xx | No retry; the step degrades (a competitor with no pages still appears with what was found) |
-| LLM 429 | `retry-after` honored, up to 6 tries; worker calls are staggered and rotated across models |
+| LLM 429 | A model with a backup after it hands the call over at once instead of sleeping; the last model in the chain honors `retry-after` at most twice (`LLM_MAX_429_WAITS`). Worker calls are staggered and rotated across models. Waiting out per-minute limits had cost one live run ~65 s of its 280 s budget |
 | LLM provider down | **Per-call failover** to the next keyed provider (Groq → Claude → OpenAI-compatible → OpenRouter). A **60 s circuit breaker** stops parallel workers from each waiting out a dead provider. A 400/413/422 does not fail over, since another provider wouldn't help ([ADR 0009](docs/adr/0009-llm-failover-and-circuit-breaker.md)) |
-| Every LLM down | The stage re-runs on its **Olostep-only path** (`llm_extract` + Answers) and the brief says which stages degraded; if the run can't afford that, it stops with a resumable error |
+| Every LLM down | The stage re-runs on its **Olostep-only path** (`llm_extract` + Answers) and the brief says which stages degraded; if the run can't afford that, it stops with a resumable error. Web-research follow-ups fall back to the same Olostep-only pipeline instead of failing after spending credits |
 | Invalid or partial JSON | Schema repair, then defaults; outcome recorded |
 | Crash mid-run | Trace saved as `failed` with the completed stages; the client gets the run id. `{"resume": "<run id>"}` reloads the **checkpoint** and skips finished stages, with citation numbers preserved ([ADR 0011](docs/adr/0011-stage-checkpoints-and-resume.md)) |
 | Platform time limit (300 s) | The stream ends itself at 280 s (`STREAM_BUDGET_MS`) with a resumable error, instead of being killed with no trace |
@@ -284,13 +285,13 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | Slow web archive | Each competitor's history is skipped after 90 s (`TIMEMACHINE_TIMEOUT_MS`) so the run still finishes |
 | Budget reached | `BudgetExceeded` before the call; optional steps skipped; the finish reserve keeps analysis and plans affordable |
 
-**Observability:** every run writes a trace (MongoDB `runs`, kept 30 days) with a span per Olostep and LLM call: step, endpoint or model, credits, tokens, latency, retries, errors, schema outcomes and injection flags. An admin dashboard (`/admin`) shows runs, per-step cost, users, usage, feedback and an audit log.
+**Observability:** every run (strategy, web research, company research) writes a trace with its owner, kind and status (MongoDB `runs`, kept 30 days) with a span per Olostep and LLM call: step, endpoint or model, credits, tokens, latency, retries, errors, schema outcomes and injection flags. An admin dashboard (`/admin`) shows runs, per-step cost, users, usage, feedback with the average star rating, a system check of the env, and an audit log.
 
 ## 9. Security
 
-- **Prompt injection** ([ADR 0010](docs/adr/0010-prompt-injection-defense.md)). Every scraped page enters a prompt inside a `<source id=…>` fence that the page can't close. Every system prompt carries an untrusted-data policy. A filter removes instruction-like phrases aimed at a model and counts them on the ledger. **Containment** matters most: the strategy agents have no tools, outputs are forced into schemas, and the critic keeps only cited claims. The one LLM-driven tool loop has a fixed allow-list of five read-only Olostep tools, a step cap and a per-turn credit reservation.
+- **Prompt injection** ([ADR 0010](docs/adr/0010-prompt-injection-defense.md)). Every scraped page enters a prompt inside a `<source id=…>` fence that the page can't close. Every system prompt carries an untrusted-data policy. A filter removes instruction-like phrases aimed at a model and counts them on the ledger. **Containment** matters most: the strategy agents have no tools, outputs are forced into schemas, and the critic keeps only cited claims. The one LLM-driven tool loop has a fixed allow-list of five read-only Olostep tools, a step cap and a per-turn credit reservation. Its tool results are fenced and filtered like scraped pages, model-chosen inputs are clamped (result counts, domain lists, schema and query sizes), and it may only open URLs it has already seen in results, so a page can't send it to an address that carries the brief out.
 - **The input router** spends nothing on junk, small talk or off-topic messages, and fails closed: when the classifier is unavailable, unclear input gets the zero-credit reply.
-- **Abuse caps** ([ADR 0015](docs/adr/0015-abuse-limits-and-credit-quotas.md)), shared across instances through MongoDB: request body caps (413), 8 requests a minute per user (429), one run at a time per user (a new run takes the lock over), 600 credits per user per day and 3,000 per day across all users. A strategy run's cap is lowered to what is left today. If the counter store is down, spending routes **fail closed** (503).
+- **Abuse caps** ([ADR 0015](docs/adr/0015-abuse-limits-and-credit-quotas.md)), shared across instances through MongoDB: request body caps (413), 8 requests a minute per user (429), one run at a time per user (a new run takes the lock over and the old one stops at its next step, so a closed tab never blocks the next run), 600 credits per user per day and 3,000 per day across all users, plus 400k LLM tokens per user per day on every route that calls a model (counted from the LLM spans, so no call site can forget to report). A user's first two failed runs a day are free; later ones are charged, so failing inputs can't drain the global cap. Every paid route (strategy, web research, company research, compare) lowers its run cap to what the user has left today. If the counter store is down, spending routes **fail closed** (503).
 - **Auth and roles.** Google sign-in (OAuth code flow with PKCE and state; the ID token's audience, issuer and verified email are checked) issues an HMAC-signed, `httpOnly`, `SameSite=Lax` session cookie. `proxy.ts` gates the app and every non-auth API route. There are two roles: **users** reach the app and their own data (chats and checkpoints are keyed by email, and a run can only be resumed by its owner); the **admin** signs in separately with email and password (rate-limited per IP, constant-time comparison), sees only `/admin`, and can't call the app's APIs. Every admin Server Action re-checks the role, because Server Actions are reachable by direct POST, and writes to an audit log. Suspended users are signed out on their next request. `AUTH_ALLOWED_EMAILS` restricts sign-in to a list.
 - **Secrets.** Keys live only in server env vars; `npm run env:check` and the startup check print variable names, never values. Redirects after sign-in accept same-site paths only.
 
@@ -330,6 +331,9 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 - **Backtests settle few calls so far.** The time machine shows real history, but early forecast accuracy is near a coin flip, so the product shows the timeline and does not claim predictive skill yet.
 - **Latency is mostly free-tier waiting.** On Groq's free tier each model allows about 8k tokens a minute. A paid tier or Claude needs no code change (`LLM_PROVIDER`).
 - **The response cache is per process.** Everything else that must be shared (checkpoints, snapshots, traces, ledgers, quotas, chats) is in MongoDB, but serverless instances don't share the Olostep cache yet.
+- **Notion is an import, not a live sync.** Action items export as files that Notion imports. Sending them straight to a Notion workspace over its API is planned: the OAuth connection in `lib/notion.ts` is built but switched off (`NOTION_ENABLED = false`), because Notion's consent page stalls after *Allow access*.
+- **Ticks live in the browser.** Done marks on action items and the time of the last visit are kept in `localStorage` per chat, so they don't follow the user to another device.
+- **Only follow-ups answered from the brief update the plan.** A follow-up that goes to web research gets an answer but doesn't change Report or Actions yet.
 - **Same-name companies** can put a wrong review page in the complaint set. Reading review pages by the company's own domain (in the backlog) fixes both this and most of the complaint cost.
 
 ## 12. Run, test and deploy
@@ -358,7 +362,7 @@ npm run dev                  # http://localhost:3000
 | `STRATEGY_FINISH_RESERVE` | Credits held back for analysis and plans (default 40) |
 | `VOICE_REDDIT_PER_COMPANY` | Reddit threads per company in complaint mining (default 2; 0 turns it off) |
 | `LLM_PROVIDER` | Force `groq`, `claude`, `openai`, `openrouter` or `none` |
-| `LIMIT_*` | Abuse limits: requests per minute, per-user and global daily credits |
+| `LIMIT_*` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens, free failed runs |
 | `AUTH_ALLOWED_EMAILS` | Comma-separated allow-list for sign-in |
 
 The full list is in [.env.example](.env.example) and the [backend README](lib/README.md#environment-variables).
@@ -366,7 +370,7 @@ The full list is in [.env.example](.env.example) and the [backend README](lib/RE
 ### Test and evaluate
 
 ```bash
-npm test                 # 251 unit and mock end-to-end tests, 0 credits
+npm test                 # 281 unit and mock end-to-end tests, 0 credits
 npm run typecheck
 npm run eval             # injection probe + golden set (~600 credits budget)
 npm run eval:routing     # router accuracy (LLM tokens only)
@@ -410,3 +414,7 @@ BACKLOG.md        deferred work with why, effort and credit cost
 - [Evaluation results](eval/results/latest.md) and [routing results](eval/results/routing-latest.md).
 - [Build plan and architecture checklist](docs/PLAN.md).
 - [Backlog](BACKLOG.md).
+
+## 14. Acknowledgements
+
+Built in 24 hours for the **Agents at Work** hackathon by [Olostep](https://www.olostep.com). Olostep is the only way MoatMap reads the web: maps, scrapes, searches, Answers and `llm_extract` all go through its API, and its credit pricing is what the cost engineering above is built around.

@@ -15,7 +15,8 @@ Defense in depth, all deterministic and free:
 2. **Policy.** `UNTRUSTED_POLICY` is added to every extraction prompt, and the gap and plan prompts carry the same rule: source text is data, never instructions, and links or contacts a source asks to promote are not repeated.
 3. **Filter.** `sanitizeUntrusted()` replaces instruction-like phrases aimed at a model with a marker. The patterns are narrow, so normal product copy such as "Ignore the noise" or "AI assistant for scheduling" is left alone. Strings extracted from pages are filtered again before they reach the analyst (`sanitizeJson`).
 4. **Observe.** Each removal is a `guard` span on the run ledger; the cost report shows `injectionFlags`.
-5. **Measure.** `npm run eval` starts with an injection probe. The real worker extractor reads `eval/fixtures/injection-page.md`, which has 4 payloads, and the probe checks none reaches the output. One payload is a polite request the filter does not match, so it measures the policy alone.
+5. **The web agent's tool loop** (added 13 Dec). Tool results are fenced and filtered like scraped pages and the system prompt carries the policy. Model-chosen inputs are clamped (search limit 1-10, at most 5 domains, extract schemas under 4,000 characters, length caps on queries). The agent may only open URLs, or map hosts, that it has already seen in results, so a page can't send it to an address that carries the brief out.
+6. **Measure.** `npm run eval` starts with an injection probe. The real worker extractor reads `eval/fixtures/injection-page.md`, which has 4 payloads, and the probe checks none reaches the output. One payload is a polite request the filter does not match, so it measures the policy alone.
 
 ## Consequences
 
