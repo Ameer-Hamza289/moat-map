@@ -355,11 +355,11 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
       <div className="text-center">
         <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Which business should we look at?</h1>
-        <p className={`mx-auto mt-2.5 max-w-[540px] ${muted}`}>Send a website, or tell me what you sell and who buys it. I’ll find your real competitors, read what their customers complain about, and write you a cited brief.</p>
+        <p className={`mx-auto mt-2.5 max-w-[540px] ${muted}`}>Send a website, or tell me what you sell and who buys it. I’ll research your market, find the gaps and what customers want, and give you a ranked, cited growth plan.</p>
       </div>
       {composer}
       <ul className={`flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-[13px] ${muted}`}>
-        {['Software, online shops and local services', 'Rivals from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
+        {['Software, online shops and local services', 'Competitors from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
           <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="size-1 rounded-full bg-[#1D9BF0]" />{s}</li>
         ))}
       </ul>

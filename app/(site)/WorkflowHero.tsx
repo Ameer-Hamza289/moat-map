@@ -47,18 +47,18 @@ const VERTICAL: Layout = {
 
 const NODES: { id: Id; title: string; sub: string; icon: LucideIcon; on: number; off: number }[] = [
   { id: 'n1', title: 'Read your site', sub: 'Pages and pricing', icon: FileTextIcon, on: 0.4, off: 1.6 },
-  { id: 'n2', title: 'Find rivals', sub: 'Closest competitors', icon: RadarIcon, on: 2.3, off: 3.9 },
-  { id: 'n3', title: 'Mine complaints', sub: 'Forums and reviews', icon: SearchIcon, on: 5.6, off: 7.4 },
-  { id: 'n4', title: 'Rank and plan', sub: 'Impact vs effort', icon: TargetIcon, on: 8.1, off: 9.3 },
+  { id: 'n2', title: 'Find competitors', sub: 'Closest competitors', icon: RadarIcon, on: 2.3, off: 3.9 },
+  { id: 'n3', title: 'Hear customers', sub: 'Needs and complaints', icon: SearchIcon, on: 5.6, off: 7.4 },
+  { id: 'n4', title: 'Rank and plan', sub: 'Actions to take', icon: TargetIcon, on: 8.1, off: 9.3 },
 ];
 const TIPS: Record<Id | 'brief', string> = {
   n1: 'Maps your site, then reads your home, pricing and product pages.',
   n2: 'Names your closest competitors, with the sources it used.',
-  n3: 'Pulls forum and review threads about you and them, page text included.',
-  n4: 'Scores ideas by impact × confidence ÷ effort and plans the top three.',
+  n3: 'Reads forum and review threads to learn what customers want and where they are let down.',
+  n4: 'Ranks growth opportunities by impact × confidence ÷ effort and builds an action plan for the top three.',
   brief: 'Every idea cites the pages the agent read. Anything uncited is dropped.',
 };
-const RIVALS = ['Rival A', 'Rival B', 'Rival C'];
+const RIVALS = ['Competitor A', 'Competitor B', 'Competitor C'];
 const BRIEF_ROWS = [['Flat team pricing', 3], ['Same-day support', 5], ['Calendar sync', 8]] as const;
 const BRIEF_ON = 10.0;
 const chipOn = (i: number) => 3.9 + i * 0.1;
@@ -214,7 +214,7 @@ export default function WorkflowHero({ domain, fast = false, onFastDone }: Props
     <div
       ref={root}
       role="group"
-      aria-label="Animated diagram of one run: read your site, find rivals, mine their customers' complaints, rank ideas and plan, then a cited brief. Focus a step to see what it does."
+      aria-label="Animated diagram of one run: read your site, find competitors, learn what customers want, rank growth opportunities and plan actions, then a cited growth brief. Focus a step to see what it does."
       className={`wf relative w-full ${paused ? 'wf-paused' : ''}`}
       style={{ height: w ? Math.round(lay.H * scale) : 320 }}
     >

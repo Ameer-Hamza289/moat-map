@@ -39,18 +39,20 @@ const PAGE_CSS = `
 #faq details[open]::details-content{block-size:auto}
 @media (prefers-reduced-motion: reduce){.ba-jitter{animation:none}#faq details::details-content{transition:none}}`;
 
-const STEPS = ['Site map', 'Page reads', 'Web search', 'Forums and reviews', 'Cited answers'];
+const STEPS = ['Market gaps', 'Customer needs', 'Ranked opportunities', 'Action plan'];
 
 
 
 
 const FAQ = [
-  ['How does it work?', 'It reads your site, or works from your description if you have none, finds your closest competitors in the same market, and pulls forum and review threads with their full text. The brief is written only from those pages, so every claim links to its source.'],
-  ['Is it only for software?', 'No. It works for online shops and local services too, and looks for rivals selling to the same customers, in the same country when you sell locally. News sites, directories and marketplaces are left out.'],
-  ['How much does a run cost?', 'About 120 credits for a full strategy run, with a hard cap of 250. The app shows the running total as it works.'],
-  ['What data does it read?', 'Public pages only: your site, your competitors’ sites, and public forum and review pages. No logins, no private data.'],
-  ['Is anything saved?', 'The last run for each site is kept on the server, so the next run can show what changed: new launches, price moves and new complaints.'],
-  ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time. If a step fails, Try again picks up where it stopped instead of starting over.'],
+  ['How does it work?', 'MoatMap reads your website (or works from your description if you do not have one), maps your closest competitors, and studies what customers say in forums and reviews. From that evidence it identifies market gaps and unmet needs, ranks growth opportunities by impact, confidence and effort, and turns the top ones into an action plan. Every recommendation links to its source.'],
+  ['What do I get at the end?', 'A growth brief with the gaps in your market, ranked opportunities, and an action plan for the top three: first-week tasks, likely blockers with fixes, and the metrics that show it is working. It also includes a competitor overview and a full source list. Run it again later to see what changed in your market.'],
+  ['Is it only for software companies?', 'No. It works equally well for online stores and local service businesses. It looks for competitors selling to the same customers, within the same country when you sell locally, and excludes news sites, directories and marketplaces.'],
+  ['How much does a run cost?', 'A full strategy run uses about 120 credits and is capped at 250, so costs never run away. Credits measure the web requests a run makes, such as page reads and searches, and the running total is shown live.'],
+  ['Do I need an account?', 'Yes. You sign in before your first run so usage is tracked against your account. Browsing this page needs no account.'],
+  ['What data does it use?', 'Public pages only: your website, your competitors’ websites, and public forum and review pages. It never logs in anywhere and never reads private data.'],
+  ['Is anything stored?', 'The most recent run for each site is kept on the server so the next run can highlight what changed: new launches, pricing moves and new complaints.'],
+  ['How long does it take?', 'Typically two to four minutes. You can follow each step live and stop at any time. If a step fails, Try again resumes from where it stopped rather than starting over.'],
 ] as const;
 
 const FOOTER = [
@@ -70,7 +72,7 @@ export default function Landing() {
       <section aria-label="What powers a run" className="border-y border-[#0B3A5E]/8 bg-white/60">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-6 md:flex-row md:items-center md:justify-between">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[#0A1F33]/60">
-            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>Live web research</span>
+            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>From research to action</span>
             {STEPS.map((o) => (
               <span key={o} className={`${mono} rounded-md bg-[#EAF6FE] px-2 py-0.5 text-xs text-[#0B6DB7]`}>{o}</span>
             ))}
@@ -89,33 +91,33 @@ export default function Landing() {
 
       {/* Before / after */}
       <section className="mx-auto max-w-6xl px-5 py-24">
-        <Heading eyebrow="Why it exists" title="Six tabs of research, or one run?" sub="The same answer, without the afternoon of copying." />
+        <Heading eyebrow="The problem" title="Most growth decisions are made on guesswork." sub="MoatMap replaces hunches with evidence from your real market." />
         <BeforeAfter />
       </section>
 
       {/* How it works */}
       <section id="how" className="scroll-mt-24 bg-white py-24">
         <div className="mx-auto max-w-6xl px-5">
-          <Heading eyebrow="How it works" title="Every finding comes from a real web call." sub="Here is one run, call by call." />
+          <Heading eyebrow="How it works" title="Built on real market evidence, not assumptions." sub="Here is a sample run, step by step." />
           <RunLog />
         </div>
       </section>
 
       {/* What you get: mini versions of the real brief */}
       <section id="output" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-24">
-        <Heading eyebrow="What you get" title="A brief you can act on Monday." sub="Every part of it, shown here in miniature." />
+        <Heading eyebrow="What you get" title="A growth plan you can start this week." sub="Gaps, opportunities, actions and market changes, previewed below." />
         <div className="mt-12 grid gap-4 md:grid-cols-6">
           {/* Ranked ideas */}
           <Reveal className="rounded-2xl bg-[#0B3A5E] p-6 text-white md:col-span-3">
-            <p className={`${mono} text-[11px] uppercase tracking-wider text-[#7CC8F5]`}>Ranked ideas</p>
-            <h3 className={`${display} mt-2 text-xl font-semibold`}>The first thing to build is obvious.</h3>
+            <p className={`${mono} text-[11px] uppercase tracking-wider text-[#7CC8F5]`}>Ranked opportunities</p>
+            <h3 className={`${display} mt-2 text-xl font-semibold`}>Know exactly what to prioritize first.</h3>
             <RankedIdeas />
           </Reveal>
 
           {/* Plan */}
           <Reveal delay={0.1} className={`${card} bg-[#F8FCFF] p-6 md:col-span-3`}>
-            <p className={label}>Implementation plan</p>
-            <h3 className={`${display} mt-2 text-xl font-semibold`}>Phases, blockers, and a first week.</h3>
+            <p className={label}>Action plan</p>
+            <h3 className={`${display} mt-2 text-xl font-semibold`}>Week-by-week actions, blockers and success metrics.</h3>
             <ol className="mt-6 space-y-2.5 text-sm">
               {[
                 ['Week 1', 'Shared inbox and a 4-hour reply target', true],
@@ -138,9 +140,9 @@ export default function Landing() {
           <Reveal className={`${card} p-6 md:col-span-2`}>
             <p className={label}>Competitor table</p>
             <table className="mt-4 w-full text-sm">
-              <thead><tr className={`${mono} text-left text-[11px] text-[#0A1F33]/45`}><th className="pb-2 font-normal">Rival</th><th className="pb-2 font-normal">Team plan</th><th className="pb-2 font-normal">Chat</th></tr></thead>
+              <thead><tr className={`${mono} text-left text-[11px] text-[#0A1F33]/45`}><th className="pb-2 font-normal">Competitor</th><th className="pb-2 font-normal">Team plan</th><th className="pb-2 font-normal">Chat</th></tr></thead>
               <tbody className="divide-y divide-[#0B3A5E]/8">
-                {[['Rival A', '$12/seat', true], ['Rival B', '$15/seat', false], ['Rival C', '$99 flat', true]].map(([r, p, c]) => (
+                {[['Competitor A', '$12/seat', true], ['Competitor B', '$15/seat', false], ['Competitor C', '$99 flat', true]].map(([r, p, c]) => (
                   <tr key={r as string}><td className="py-2">{r}</td><td className={`${mono} py-2 text-xs`}>{p}</td><td className="py-2">{c ? <CheckIcon className="size-4 text-[#1D9BF0]" /> : <MinusIcon className="size-4 text-[#0A1F33]/30" />}</td></tr>
                 ))}
               </tbody>
@@ -149,7 +151,7 @@ export default function Landing() {
 
           {/* Complaint themes */}
           <Reveal delay={0.1} className={`${card} p-6 md:col-span-2`}>
-            <p className={label}>Complaint themes</p>
+            <p className={label}>Unmet customer needs</p>
             <Stagger className="mt-4 space-y-2.5 text-sm">
               {[['Slow support replies', 5, 11], ['Per-seat price jumps', 2, 7], ['No calendar sync', 8, 4]].map(([t, n, c]) => (
                 <div key={t as string} className="flex items-center justify-between gap-2 rounded-lg bg-[#FFF8EE] px-3 py-2 ring-1 ring-[#F2A33A]/25">
@@ -162,12 +164,12 @@ export default function Landing() {
 
           {/* Changes since last run */}
           <Reveal delay={0.2} className={`${card} p-6 md:col-span-2`}>
-            <p className={label}>Changes since last run</p>
+            <p className={label}>Market changes since last run</p>
             <Stagger className={`${mono} mt-4 space-y-2 text-xs`} gap={0.18}>
               {[
-                <div key="a" className="rounded-md bg-[#FDECEC] px-2 py-1.5 text-[#9B2C2C] line-through decoration-[#9B2C2C]/40">− Rival B · team plan $12/seat</div>,
-                <div key="b" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Rival B · team plan $15/seat</div>,
-                <div key="c" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Rival C · launched AI notes</div>,
+                <div key="a" className="rounded-md bg-[#FDECEC] px-2 py-1.5 text-[#9B2C2C] line-through decoration-[#9B2C2C]/40">− Competitor B · team plan $12/seat</div>,
+                <div key="b" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Competitor B · team plan $15/seat</div>,
+                <div key="c" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Competitor C · launched AI notes</div>,
                 <div key="d" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ 6 new complaints</div>,
               ]}
             </Stagger>
@@ -181,7 +183,7 @@ export default function Landing() {
           <p className={label}>Sources</p>
           <ScrollDarken
             className={`${display} mt-4 max-w-4xl text-3xl leading-[1.15] font-semibold sm:text-[2.75rem]`}
-            text="If it has no source, it is not in the report. Every gap, idea and plan cites the pages it came from, and a check step drops anything that does not."
+            text="Recommendations you can trust. Every gap, opportunity and action links to the pages it came from, and a verification step removes anything that cannot be traced."
           />
           <SourcesDemo />
         </div>
@@ -189,7 +191,7 @@ export default function Landing() {
 
       {/* FAQ */}
       <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5 py-24">
-        <Heading eyebrow="FAQ" title="Questions, answered." sub="Short ones." />
+        <Heading eyebrow="FAQ" title="Common questions," sub="answered plainly." />
         <div className="mt-10 divide-y divide-[#0B3A5E]/10 border-y border-[#0B3A5E]/10">
           {FAQ.map(([q, a]) => (
             <details key={q} className="group py-4">
@@ -207,13 +209,13 @@ export default function Landing() {
       <section className="px-5 pb-20">
         <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3A5E] via-[#0F4C7A] to-[#1D9BF0] px-6 py-16 text-center text-white sm:px-12">
           <h2 className={`${display} mx-auto max-w-2xl text-3xl font-semibold sm:text-4xl`}>
-            See your market through your rivals’ complaints. <span className="text-white/50">It takes one URL, or one sentence.</span>
+            Find your next growth move. <span className="text-white/50">Start with a URL or a single sentence.</span>
           </h2>
           <div className="mx-auto mt-8 w-full max-w-xl">
             <CtaGlow>
           <form action="/analyze" method="get" className="flex w-full flex-col gap-2 sm:flex-row">
             <label htmlFor="cta-url" className="sr-only">Your website, or a description of your business</label>
-            <input id="cta-url" name="startup" required maxLength={500} placeholder="yourbusiness.com, or describe what you sell"className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
+            <input id="cta-url" name="startup" required maxLength={500} placeholder="yourbusiness.com, or describe what you sell" className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
             <button type="submit" className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 font-medium text-[#0B3A5E] transition hover:bg-[#EAF6FE] focus-visible:ring-4 focus-visible:ring-[#7CC8F5]/50 focus-visible:outline-none">
               Analyze my business<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" />
             </button>
@@ -228,7 +230,7 @@ export default function Landing() {
           <Reveal y={10} className="col-span-2 sm:col-span-3 md:col-span-1">
             <a href="/" aria-label={APP_NAME} className="inline-block"><img src="/logo.png" alt="" className="h-8 w-auto" /></a>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#0A1F33]/60">
-              Find where your rivals’ customers are unhappy, and what to build about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
+              Evidence-based growth plans: find the gaps in your market and the actions that close them.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
             </p>
           </Reveal>
           {FOOTER.map(([title, links], i) => (

@@ -573,7 +573,7 @@ export function isLikelyRival(h: { url: string; title?: string; description?: st
 }
 
 async function discoverCompetitors(me: Profile, website: string, host: string, n: number): Promise<{ list: Competitor[]; sources: string[] }> {
-  if (MOCK) return { list: [{ name: 'Mock Rival', website: 'https://example.com' }], sources: [] };
+  if (MOCK) return { list: [{ name: 'Mock Competitor', website: 'https://example.com' }], sources: [] };
   const list: Competitor[] = [];
   const sources: string[] = [];
   const push = (name: string, site: string, why?: string) => {
