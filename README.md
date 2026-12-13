@@ -240,7 +240,7 @@ The full architecture write-up, with C4 levels and the cost model, is in [docs/A
 
 ### What a run costs
 
-Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results/latest.md)): **121 Olostep credits, 15.9k input / 10.1k output tokens, $0.073 per brief, 157 s**, across 4 of 4 successful runs. Since that eval, two stages were added. The time machine measured 34–35 credits on three competitors ([ADR 0013](docs/adr/0013-competitor-time-machine-and-backtested-forecasts.md)), and the combined Reddit complaint search measured 23 credits for 8 threads. That puts a current full run at roughly 145 credits without the time machine and 180 with it, under the hard cap of 250.
+Measured by the golden-set eval on 13 Dec, on current main with the time machine and the combined Reddit search ([eval/results/2026-12-13-cost-run.md](eval/results/2026-12-13-cost-run.md)): **191 Olostep credits on average (147–212), 21.4k input / 13.5k output tokens, $0.12 per brief, 268 s**, across 4 of 4 runs, every one under the hard cap of 250. The 12 Dec run, before those two stages, measured 121 credits and $0.073 ([eval/results/latest.md](eval/results/latest.md)).
 
 | Step (current code) | Olostep calls | Credits |
 | --- | --- | --- |
@@ -252,7 +252,7 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | Time machine (optional) | archived page `scrapes` | ~35 |
 | Gap analysis, plans, forecasts | LLM only | 0 |
 
-**At scale** (Olostep at $0.50 per 1,000 credits, Groq list prices for tokens; the eval's measured run): $0.07 per brief, $7.32 per 100, $73 per 1,000. LLM spend is under 20% of the total; Olostep credits dominate, and complaint mining is the biggest single item. The next three savings are already specified in [BACKLOG.md](BACKLOG.md): read known G2, Trustpilot and Capterra pages directly at 1 credit instead of searching (complaint step to about 10 credits), cap pages per complaint search, and cache complaints per competitor for 24 hours.
+**At scale** (Olostep at $0.50 per 1,000 credits, Groq list prices for tokens; the 13 Dec measured run): $0.12 per brief, $11.99 per 100, $120 per 1,000. LLM spend is about 20% of the total; Olostep credits dominate, and complaint mining is the biggest single item. The next three savings are already specified in [BACKLOG.md](BACKLOG.md): read known G2, Trustpilot and Capterra pages directly at 1 credit instead of searching (complaint step to about 10 credits), cap pages per complaint search, and cache complaints per competitor for 24 hours.
 
 ## 7. Evaluation
 
@@ -261,6 +261,8 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | Competitor precision | Cited items | Bad references | Market-backed ideas | Complaint-backed ideas | Schema-valid first try | Complete plans | Judge ideas / plans / overall | Latency | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 100% | 100% | 0% | 100% | 48% | 83% | 83% | 3.9 / 4.4 / 4.5 of 5 | 157 s | $0.073 |
+
+Quality scores are from the 12 Dec run ([results](eval/results/latest.md)). The 13 Dec re-run on current main confirmed 100% competitor precision, 88% of complaint quotes verified and the injection probe at 4/4, but Groq's free-tier daily token limit ran out halfway, so two of its briefs came back without strategies and the judge could not score; its quality columns are not comparable and are not used here.
 
 **Routing eval** (`npm run eval:routing`, [results](eval/results/routing-latest.md)): 52 messages (URLs, names, descriptions, follow-ups, small talk, junk, an injection attempt) through the real router. **52/52 correct**, 24 decided free by rules, 28 classifier calls with 0 failures, 24/24 junk and small-talk messages blocked, median 157 ms. The first live run scored 35/42 because rate-limited classifier calls fell back to a permissive heuristic; ADR 0014 records the fix.
 
@@ -326,7 +328,7 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 - **Fixed graph over autonomy.** The pipeline can't decide to read a fourth competitor or chase an unexpected lead. That is deliberate: cost and latency stay predictable. Open-ended work goes to the capped tool loop.
 - **The critic checks that a citation exists, not that it supports the claim.** The judge checks support during evaluation, not on every run.
 - **The golden set is small.** Four startups. Precision is measured; recall is not, because the curated lists aren't exhaustive. The judge is an LLM, so its scores are a signal for comparing versions, not ground truth.
-- **The committed eval predates the latest stages.** The time machine and the combined Reddit search were added after the last golden-set run; their credit costs above are per-stage measurements.
+- **Quality scores predate the latest stages.** Cost and latency were re-measured on current main (13 Dec); the judge scores are from the 12 Dec run, because the re-run hit Groq's free-tier daily token limit.
 - **Backtests settle few calls so far.** The time machine shows real history, but early forecast accuracy is near a coin flip, so the product shows the timeline and does not claim predictive skill yet.
 - **Latency is mostly free-tier waiting.** On Groq's free tier each model allows about 8k tokens a minute. A paid tier or Claude needs no code change (`LLM_PROVIDER`).
 - **The response cache is per process.** Everything else that must be shared (checkpoints, snapshots, traces, ledgers, quotas, chats) is in MongoDB, but serverless instances don't share the Olostep cache yet.

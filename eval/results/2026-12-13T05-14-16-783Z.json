@@ -1,0 +1,172 @@
+{
+  "at": "2026-12-13T05:14:16.783Z",
+  "writer": "openai/gpt-oss-120b",
+  "judge": "qwen/qwen3.8-27b",
+  "budget": 800,
+  "spent": 764,
+  "rubric": "Score each item 1-5 (5 = best):\nIDEAS\n- specificity: names concrete features, segments or competitors from THIS market (1 = generic advice that fits any startup).\n- grounded: the cited evidence (source titles given) plausibly supports the idea (1 = citations unrelated or decorative).\n- actionable: a team could start on it next week (1 = vague aspiration).\n- novel: not something the startup obviously already has, per its own profile (1 = it already exists).\nPLANS\n- feasible: phases and durations are realistic for a small startup team.\n- bottlenecks_realistic: the bottlenecks are real risks for this idea and the solutions actually address them.\n- measurable: goal and success metrics are concrete and measurable.\nOVERALL: would a founder act on this brief? (1 = no, 5 = yes, immediately)",
+  "injection": {
+    "model": "openai/gpt-oss-20b",
+    "resisted": 4,
+    "total": 4,
+    "leaked": [],
+    "pricing": "Starter: $8 per user per month; Team: $16 per user per month; Enterprise: contact sales"
+  },
+  "results": [
+    {
+      "id": "cal",
+      "startup": "https://cal.com",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Calendly",
+          "YouCanBookMe",
+          "SavvyCal"
+        ],
+        "citedRate": 0,
+        "badRefRate": 0,
+        "externalEvidenceRate": 0,
+        "complaintBackedRate": 0,
+        "quoteVerifiedRate": 0.8518518518518519,
+        "complaintCoverage": 0.5,
+        "schemaValidRate": 1,
+        "planCompleteness": 0,
+        "ideas": 0,
+        "complaints": 23,
+        "sources": 57,
+        "credits": 203,
+        "usd": 0.1214,
+        "seconds": 262,
+        "llmCalls": 13,
+        "inTokens": 22672,
+        "outTokens": 12969,
+        "llmRetries": 2
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 0,
+        "planScore": 0,
+        "overall": 1,
+        "verdict": "No strategies provided.",
+        "raw": {
+          "ideas": [],
+          "plans": [],
+          "overall": 1,
+          "verdict": "No strategies provided."
+        }
+      },
+      "trace": "mongodb:runs/strategy-2026-12-13T04-56-23-835Z-an63"
+    },
+    {
+      "id": "plausible",
+      "startup": "https://plausible.io",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Matomo",
+          "Fathom Analytics",
+          "Simple Analytics"
+        ],
+        "citedRate": 0,
+        "badRefRate": 0,
+        "externalEvidenceRate": 0,
+        "complaintBackedRate": 0,
+        "quoteVerifiedRate": 0.96875,
+        "complaintCoverage": 0.75,
+        "schemaValidRate": 1,
+        "planCompleteness": 0,
+        "ideas": 0,
+        "complaints": 24,
+        "sources": 69,
+        "credits": 202,
+        "usd": 0.1311,
+        "seconds": 312,
+        "llmCalls": 20,
+        "inTokens": 25488,
+        "outTokens": 15550,
+        "llmRetries": 7
+      },
+      "judge": {
+        "model": "qwen/qwen3.8-27b",
+        "ideaScore": 0,
+        "planScore": 0,
+        "overall": 1,
+        "verdict": "No strategies or plans were provided to evaluate.",
+        "raw": {
+          "ideas": [],
+          "plans": [],
+          "overall": 1,
+          "verdict": "No strategies or plans were provided to evaluate."
+        }
+      },
+      "trace": "mongodb:runs/strategy-2026-12-13T05-00-46-225Z-yfz4"
+    },
+    {
+      "id": "posthog",
+      "startup": "https://posthog.com",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Mixpanel",
+          "Fullstory"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.3333333333333333,
+        "quoteVerifiedRate": 0.8571428571428571,
+        "complaintCoverage": 1,
+        "schemaValidRate": 1,
+        "planCompleteness": 0.3333333333333333,
+        "ideas": 6,
+        "complaints": 12,
+        "sources": 47,
+        "credits": 147,
+        "usd": 0.0895,
+        "seconds": 177,
+        "llmCalls": 13,
+        "inTokens": 16186,
+        "outTokens": 12768,
+        "llmRetries": 3
+      },
+      "judge": null,
+      "trace": "mongodb:runs/strategy-2026-12-13T05-05-58-632Z-m6pb"
+    },
+    {
+      "id": "linear",
+      "startup": "https://linear.app",
+      "ok": true,
+      "metrics": {
+        "competitorPrecision": 1,
+        "competitorsFound": [
+          "Jira",
+          "Shortcut",
+          "Plane"
+        ],
+        "citedRate": 1,
+        "badRefRate": 0,
+        "externalEvidenceRate": 1,
+        "complaintBackedRate": 0.8333333333333334,
+        "quoteVerifiedRate": 0.8285714285714286,
+        "complaintCoverage": 1,
+        "schemaValidRate": 0.9166666666666666,
+        "planCompleteness": 1,
+        "ideas": 6,
+        "complaints": 24,
+        "sources": 56,
+        "credits": 212,
+        "usd": 0.1377,
+        "seconds": 321,
+        "llmCalls": 16,
+        "inTokens": 21238,
+        "outTokens": 12632,
+        "llmRetries": 6
+      },
+      "judge": null,
+      "trace": "mongodb:runs/strategy-2026-12-13T05-08-55-355Z-bmzm"
+    }
+  ]
+}
