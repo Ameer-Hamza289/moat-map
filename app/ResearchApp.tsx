@@ -359,7 +359,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       </div>
       {composer}
       <ul className={`flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-[13px] ${muted}`}>
-        {['Software, online shops and local services', 'Rivals from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
+        {['Software, online shops and local services', 'Competitors from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
           <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="size-1 rounded-full bg-[#1D9BF0]" />{s}</li>
         ))}
       </ul>

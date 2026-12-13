@@ -30,9 +30,9 @@ const HERO_CSS = `
 }`;
 
 
-const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'rival-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'rival-a.com/changelog'];
+const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'competitor-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'competitor-a.com/changelog'];
 
-const BEFORE = ['Find', 'where', 'your', 'rivals’', 'customers', 'are'];
+const BEFORE = ['Find', 'where', 'your', 'competitors’', 'customers', 'are'];
 const AFTER = ['Win', 'them', 'over.'];
 const wordDelay = (i: number) => ({ animationDelay: `${200 + i * 40}ms` });
 
@@ -86,15 +86,15 @@ export default function Hero() {
             AI competitive research · every claim cited
           </p>
 
-          <h1 className={`${display} text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
+          <h1 className={`${display} text-balance text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
             {BEFORE.map((w, i) => <span key={w}><span className="hero-word" style={wordDelay(i)}>{w}</span>{' '}</span>)}
-            <span className="hero-word relative text-[#1D9BF0]" style={wordDelay(BEFORE.length)}>
+            <span className="whitespace-nowrap"><span className="hero-word relative text-[#1D9BF0]" style={wordDelay(BEFORE.length)}>
               unhappy
               <svg aria-hidden viewBox="0 0 200 12" preserveAspectRatio="none" className="absolute -bottom-1.5 left-0 h-3 w-full overflow-visible">
                 <path d="M3 8 C 50 2, 140 2, 197 6" pathLength={1} fill="none" stroke="#7CC8F5" strokeWidth={5} strokeLinecap="round" className="hero-underline" />
               </svg>
             </span>
-            <span className="hero-word" style={wordDelay(BEFORE.length)}>.</span>{' '}
+            <span className="hero-word" style={wordDelay(BEFORE.length)}>.</span></span>{' '}
             {AFTER.map((w, i) => <span key={w}><span className="hero-word text-[#0A1F33]/35" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
           </h1>
 

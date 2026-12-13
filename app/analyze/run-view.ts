@@ -38,7 +38,7 @@ export const TOOL_INFO: Record<string, Info> = {
   mine_complaints: { label: 'Finding gaps in forums and reviews', actor: 'both', endpoint: '/v1/searches', stage: 'complaints' },
   gap_analysis: { label: 'Analyzing gaps and ranking ideas', actor: 'llm', endpoint: 'LLM', stage: 'gaps' },
   plan_implementation: { label: 'Drafting implementation plans', actor: 'llm', endpoint: 'LLM', stage: 'plans' },
-  forecast_competitors: { label: 'Forecasting what rivals do next', actor: 'llm', endpoint: 'LLM', stage: 'plans' },
+  forecast_competitors: { label: 'Forecasting what competitors do next', actor: 'llm', endpoint: 'LLM', stage: 'plans' },
   answer_from_brief: { label: 'Answering from your brief', actor: 'llm', endpoint: 'LLM' },
   news_search: { label: 'Searching recent news', actor: 'olostep', endpoint: '/v1/searches' },
   web_search: { label: 'Searching the web', actor: 'olostep', endpoint: '/v1/searches' },

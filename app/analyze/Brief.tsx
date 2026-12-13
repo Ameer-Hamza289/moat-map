@@ -164,7 +164,7 @@ function Competitors({ list }: { list: CompetitorIntel[] }) {
   return (
     <div className="mt-2 text-[15px]">
       <div aria-hidden className={`${mono} hidden border-b ${rule} py-2 text-[11px] text-[#0A1F33]/45 ${cols}`}>
-        <span>Rival</span><span>Pricing</span><span>Strengths</span><span>Weak spots</span><span>Latest launch</span>
+        <span>Competitor</span><span>Pricing</span><span>Strengths</span><span>Weak spots</span><span>Latest launch</span>
       </div>
       <ul>
         {list.map((c, i) => {
@@ -268,7 +268,7 @@ function TimeMachine({ tm }: { tm: TM }) {
   const judged = b ? b.hits + b.misses : 0;
   return (
     <div className="mt-2">
-      <p className={`mt-2 text-[15px] ${muted}`}>Each rival&apos;s homepage and pricing page over time, read from the Wayback Machine through Olostep. Drag the slider to see what they said and charged on that date.</p>
+      <p className={`mt-2 text-[15px] ${muted}`}>Each competitor&apos;s homepage and pricing page over time, read from the Wayback Machine through Olostep. Drag the slider to see what they said and charged on that date.</p>
       {tm.histories.filter((h) => h.pages.length).map((h) => <History key={h.competitor} h={h} />)}
       {tm.forecast.length > 0 && (
         <div className="mt-8">
@@ -372,7 +372,7 @@ export default function Brief({ final, onCopy, onDownload, copied, notion }: { f
             {profile.one_liner && <p className={`mt-1 ${muted}`}>{profile.one_liner}<Cites ns={profile.sources} /></p>}
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2">
               <p className={`${mono} text-xs ${muted}`}>
-                {competitors.length} rivals · {final.sources.length} sources · {final.credits ?? cost.credits} credits · {duration(cost.ms)}
+                {competitors.length} competitors · {final.sources.length} sources · {final.credits ?? cost.credits} credits · {duration(cost.ms)}
               </p>
               <button type="button" onClick={onCopy} className={btn}>{copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}{copied ? 'Copied' : 'Copy Markdown'}</button>
               <button type="button" onClick={onDownload} className={btn}><DownloadIcon className="size-3.5" />Download .md</button>

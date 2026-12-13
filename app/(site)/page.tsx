@@ -139,9 +139,9 @@ export default function Landing() {
           <Reveal className={`${card} p-6 md:col-span-2`}>
             <p className={label}>Competitor table</p>
             <table className="mt-4 w-full text-sm">
-              <thead><tr className={`${mono} text-left text-[11px] text-[#0A1F33]/45`}><th className="pb-2 font-normal">Rival</th><th className="pb-2 font-normal">Team plan</th><th className="pb-2 font-normal">Chat</th></tr></thead>
+              <thead><tr className={`${mono} text-left text-[11px] text-[#0A1F33]/45`}><th className="pb-2 font-normal">Competitor</th><th className="pb-2 font-normal">Team plan</th><th className="pb-2 font-normal">Chat</th></tr></thead>
               <tbody className="divide-y divide-[#0B3A5E]/8">
-                {[['Rival A', '$12/seat', true], ['Rival B', '$15/seat', false], ['Rival C', '$99 flat', true]].map(([r, p, c]) => (
+                {[['Competitor A', '$12/seat', true], ['Competitor B', '$15/seat', false], ['Competitor C', '$99 flat', true]].map(([r, p, c]) => (
                   <tr key={r as string}><td className="py-2">{r}</td><td className={`${mono} py-2 text-xs`}>{p}</td><td className="py-2">{c ? <CheckIcon className="size-4 text-[#1D9BF0]" /> : <MinusIcon className="size-4 text-[#0A1F33]/30" />}</td></tr>
                 ))}
               </tbody>
@@ -166,9 +166,9 @@ export default function Landing() {
             <p className={label}>Changes since last run</p>
             <Stagger className={`${mono} mt-4 space-y-2 text-xs`} gap={0.18}>
               {[
-                <div key="a" className="rounded-md bg-[#FDECEC] px-2 py-1.5 text-[#9B2C2C] line-through decoration-[#9B2C2C]/40">− Rival B · team plan $12/seat</div>,
-                <div key="b" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Rival B · team plan $15/seat</div>,
-                <div key="c" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Rival C · launched AI notes</div>,
+                <div key="a" className="rounded-md bg-[#FDECEC] px-2 py-1.5 text-[#9B2C2C] line-through decoration-[#9B2C2C]/40">− Competitor B · team plan $12/seat</div>,
+                <div key="b" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Competitor B · team plan $15/seat</div>,
+                <div key="c" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ Competitor C · launched AI notes</div>,
                 <div key="d" className="rounded-md bg-[#E8F7EE] px-2 py-1.5 text-[#1F6B3A]">+ 6 new complaints</div>,
               ]}
             </Stagger>
@@ -208,7 +208,7 @@ export default function Landing() {
       <section className="px-5 pb-20">
         <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3A5E] via-[#0F4C7A] to-[#1D9BF0] px-6 py-16 text-center text-white sm:px-12">
           <h2 className={`${display} mx-auto max-w-2xl text-3xl font-semibold sm:text-4xl`}>
-            Turn your rivals’ complaints into your roadmap. <span className="text-white/50">Start with a URL or a single sentence.</span>
+            Turn your competitors’ complaints into your roadmap. <span className="text-white/50">Start with a URL or a single sentence.</span>
           </h2>
           <div className="mx-auto mt-8 w-full max-w-xl">
             <CtaGlow>
@@ -229,7 +229,7 @@ export default function Landing() {
           <Reveal y={10} className="col-span-2 sm:col-span-3 md:col-span-1">
             <a href="/" aria-label={APP_NAME} className="inline-block"><img src="/logo.png" alt="" className="h-8 w-auto" /></a>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#0A1F33]/60">
-              Competitive research that shows where rivals fall short, and what to do about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
+              Competitive research that shows where competitors fall short, and what to do about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
             </p>
           </Reveal>
           {FOOTER.map(([title, links], i) => (
