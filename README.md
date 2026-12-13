@@ -51,7 +51,7 @@ Paste a URL, a company name, or a description of a product that has no site yet.
 | **What changed** | On a re-run: price changes, new launches and new complaint themes since the last snapshot |
 | **Run cost** | Credits, tokens, USD and latency per step |
 
-After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. A brief can be sent to your own Notion workspace in one click (**Send to Notion**, over Notion's OAuth; the tokens are stored encrypted per user), and feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
+After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
 
 Two secondary modes reuse the same platform: **Research a company** (a cited prospect report plus an outreach email) and **Compare two** companies side by side.
 
@@ -331,6 +331,7 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 - **Backtests settle few calls so far.** The time machine shows real history, but early forecast accuracy is near a coin flip, so the product shows the timeline and does not claim predictive skill yet.
 - **Latency is mostly free-tier waiting.** On Groq's free tier each model allows about 8k tokens a minute. A paid tier or Claude needs no code change (`LLM_PROVIDER`).
 - **The response cache is per process.** Everything else that must be shared (checkpoints, snapshots, traces, ledgers, quotas, chats) is in MongoDB, but serverless instances don't share the Olostep cache yet.
+- **Notion export is planned, not shipped.** Next, each chat's action items and recommended next steps will be gathered in one place at the top of the conversation and exported to Notion. The OAuth groundwork is started in `lib/notion.ts`, but the feature isn't finished or turned on.
 - **Same-name companies** can put a wrong review page in the complaint set. Reading review pages by the company's own domain (in the backlog) fixes both this and most of the complaint cost.
 
 ## 12. Run, test and deploy
@@ -360,7 +361,6 @@ npm run dev                  # http://localhost:3000
 | `VOICE_REDDIT_PER_COMPANY` | Reddit threads per company in complaint mining (default 2; 0 turns it off) |
 | `LLM_PROVIDER` | Force `groq`, `claude`, `openai`, `openrouter` or `none` |
 | `LIMIT_*` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens, free failed runs |
-| `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET` | Turn on **Send to Notion** (public Notion integration with *Insert content*; redirect URI `/api/notion/callback`) |
 | `AUTH_ALLOWED_EMAILS` | Comma-separated allow-list for sign-in |
 
 The full list is in [.env.example](.env.example) and the [backend README](lib/README.md#environment-variables).
@@ -378,7 +378,7 @@ npm run timemachine -- calendly.com   # one competitor's archive timeline
 ### Deploy (Vercel)
 
 1. Import the repo and set the env vars above. Production needs a hosted `MONGODB_URI` (Atlas): limits, chats, checkpoints and traces must be shared across serverless instances, and the startup check reports it as an error if it's missing or points at localhost.
-2. Add `https://<your-domain>/api/auth/callback` to the Google OAuth client, and `https://<your-domain>/api/notion/callback` to the Notion integration if you use it.
+2. Add `https://<your-domain>/api/auth/callback` to the Google OAuth client.
 3. Optionally set `ADMIN_EMAIL` and `ADMIN_PASSWORD` to enable `/admin`, and `AUTH_ALLOWED_EMAILS` for a private demo.
 4. Deploy. The streaming routes set `maxDuration = 300`; the stream ends itself at 280 s with a resumable error.
 
