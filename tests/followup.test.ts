@@ -129,6 +129,21 @@ describe('dispatch', () => {
     await collect(dispatch(text, { routerLLM: null, strategy: strategy as any }));
     for (const s of seen) expect(s).toEqual(['posthog.com', { owner: undefined, context: text }]);
   });
+  it('queues and reserves credits only for real runs: small talk skips the line', async () => {
+    const caps: number[] = [];
+    const waitTurn = async function* (cap: number): AsyncGenerator<any, number | null> { caps.push(cap); yield { type: 'queued', position: 0, etaSec: 0 }; return 120; };
+    const seen: any[] = [];
+    const strategy = async function* (_: string, opts: any): AsyncGenerator<any> { seen.push(opts); yield { type: 'final', text: 'ok', sources: [], credits: 1, steps: 1 }; };
+    await collect(dispatch('hi', { routerLLM: null, strategy: noStrategy as any, waitTurn, maxCredits: 250 }));
+    expect(caps).toEqual([]);
+    const ev = await collect(dispatch('cal.com', { routerLLM: null, strategy: strategy as any, waitTurn, maxCredits: 250 }));
+    expect(caps).toEqual([250]);
+    expect(seen[0].maxCredits).toBe(120); // the run gets what was reserved
+    expect(ev.map((e) => e.type)).toEqual(['route', 'queued', 'final']);
+    // No slot or no budget: nothing runs.
+    const none = async function* (): AsyncGenerator<any, number | null> { yield { type: 'error', message: 'budget' }; return null; };
+    expect((await collect(dispatch('cal.com', { routerLLM: null, strategy: noStrategy as any, waitTurn: none }))).at(-1)).toMatchObject({ type: 'error' });
+  });
   it('routes a follow-up to the brief, not the pipeline', async () => {
     const ev = await collect(dispatch('plan idea 1', { brief: fixture.strategy, routerLLM: null, followupLLM: null, strategy: noStrategy as any }));
     expect(ev[0]).toMatchObject({ route: 'followup', need: 'plan' });

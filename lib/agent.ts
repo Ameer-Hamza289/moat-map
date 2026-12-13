@@ -32,7 +32,9 @@ export type AgentEvent =
   | { type: 'tool_result'; id: string; name: string; summary: string; credits: number; ok: boolean }
   | { type: 'final'; text: string; sources: string[]; credits: number; steps: number; update?: import('./followup').PlanUpdate }
   | { type: 'error'; message: string }
-  | { type: 'run'; runId: string }; // strategy runs: the id to resume from
+  | { type: 'run'; runId: string } // strategy runs: the id to resume from
+  // Waiting in the shared run queue (lib/limits.ts): position 0 = starting now; reconnect = POST again with { ticket }.
+  | { type: 'queued'; position: number; etaSec: number; reconnect?: boolean; ticket?: string };
 
 export type AgentOptions = {
   llm?: LLM;
