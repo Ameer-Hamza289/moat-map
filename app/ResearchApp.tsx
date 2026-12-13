@@ -40,7 +40,7 @@ const EXAMPLES = [
   'linear.app — we sell to engineering teams of 10 to 200 people',
   'A design agency for UI, game art, posters and logos, working with indie studios',
 ];
-const START_HINT = 'Paste your website, or describe your business in a sentence or two';
+const START_HINT = ''; // the line above the box already says what to enter
 
 /** Typewriter placeholder: types an example, holds it, deletes it, moves to the next. Static with reduced motion. */
 function useTypedPlaceholder(active: boolean): string {
