@@ -39,13 +39,14 @@ const PAGE_CSS = `
 #faq details[open]::details-content{block-size:auto}
 @media (prefers-reduced-motion: reduce){.ba-jitter{animation:none}#faq details::details-content{transition:none}}`;
 
-const STEPS = ['Site map', 'Page reads', 'Web search', 'Forums and reviews', 'Cited answers'];
+const STEPS = ['Market gaps', 'Customer needs', 'Ranked opportunities', 'Action plan'];
 
 
 
 
 const FAQ = [
-  ['How does it work?', 'MoatMap reads your website (or works from your description if you do not have one), identifies your closest competitors in the same market, and collects the full text of relevant forum and review threads. The brief is written only from those pages, so every claim links to its source.'],
+  ['How does it work?', 'MoatMap reads your website (or works from your description if you do not have one), maps your closest competitors, and studies what customers say in forums and reviews. From that evidence it identifies market gaps and unmet needs, ranks growth opportunities by impact, confidence and effort, and turns the top ones into an action plan. Every recommendation links to its source.'],
+  ['What do I get at the end?', 'A growth brief with the gaps in your market, ranked opportunities, and an action plan for the top three: first-week tasks, likely blockers with fixes, and the metrics that show it is working. It also includes a competitor overview and a full source list. Run it again later to see what changed in your market.'],
   ['Is it only for software companies?', 'No. It works equally well for online stores and local service businesses. It looks for competitors selling to the same customers, within the same country when you sell locally, and excludes news sites, directories and marketplaces.'],
   ['How much does a run cost?', 'A full strategy run uses about 120 credits and is capped at 250, so costs never run away. Credits measure the web requests a run makes, such as page reads and searches, and the running total is shown live.'],
   ['Do I need an account?', 'Yes. You sign in before your first run so usage is tracked against your account. Browsing this page needs no account.'],
@@ -71,7 +72,7 @@ export default function Landing() {
       <section aria-label="What powers a run" className="border-y border-[#0B3A5E]/8 bg-white/60">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 py-6 md:flex-row md:items-center md:justify-between">
           <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[#0A1F33]/60">
-            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>Live web research</span>
+            <span className={`${mono} text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>From research to action</span>
             {STEPS.map((o) => (
               <span key={o} className={`${mono} rounded-md bg-[#EAF6FE] px-2 py-0.5 text-xs text-[#0B6DB7]`}>{o}</span>
             ))}
@@ -90,33 +91,33 @@ export default function Landing() {
 
       {/* Before / after */}
       <section className="mx-auto max-w-6xl px-5 py-24">
-        <Heading eyebrow="The problem" title="Competitor research usually takes an afternoon." sub="One run delivers the same answer, with every source attached." />
+        <Heading eyebrow="The problem" title="Most growth decisions are made on guesswork." sub="MoatMap replaces hunches with evidence from your real market." />
         <BeforeAfter />
       </section>
 
       {/* How it works */}
       <section id="how" className="scroll-mt-24 bg-white py-24">
         <div className="mx-auto max-w-6xl px-5">
-          <Heading eyebrow="How it works" title="Every finding is traced to a live web request." sub="Here is a sample run, step by step." />
+          <Heading eyebrow="How it works" title="Built on real market evidence, not assumptions." sub="Here is a sample run, step by step." />
           <RunLog />
         </div>
       </section>
 
       {/* What you get: mini versions of the real brief */}
       <section id="output" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-24">
-        <Heading eyebrow="What you get" title="A brief your team can act on this week." sub="Each section of the report, previewed below." />
+        <Heading eyebrow="What you get" title="A growth plan you can start this week." sub="Gaps, opportunities, actions and market changes, previewed below." />
         <div className="mt-12 grid gap-4 md:grid-cols-6">
           {/* Ranked ideas */}
           <Reveal className="rounded-2xl bg-[#0B3A5E] p-6 text-white md:col-span-3">
-            <p className={`${mono} text-[11px] uppercase tracking-wider text-[#7CC8F5]`}>Ranked ideas</p>
+            <p className={`${mono} text-[11px] uppercase tracking-wider text-[#7CC8F5]`}>Ranked opportunities</p>
             <h3 className={`${display} mt-2 text-xl font-semibold`}>Know exactly what to prioritize first.</h3>
             <RankedIdeas />
           </Reveal>
 
           {/* Plan */}
           <Reveal delay={0.1} className={`${card} bg-[#F8FCFF] p-6 md:col-span-3`}>
-            <p className={label}>Implementation plan</p>
-            <h3 className={`${display} mt-2 text-xl font-semibold`}>Phases, blockers and a concrete first week.</h3>
+            <p className={label}>Action plan</p>
+            <h3 className={`${display} mt-2 text-xl font-semibold`}>Week-by-week actions, blockers and success metrics.</h3>
             <ol className="mt-6 space-y-2.5 text-sm">
               {[
                 ['Week 1', 'Shared inbox and a 4-hour reply target', true],
@@ -150,7 +151,7 @@ export default function Landing() {
 
           {/* Complaint themes */}
           <Reveal delay={0.1} className={`${card} p-6 md:col-span-2`}>
-            <p className={label}>Complaint themes</p>
+            <p className={label}>Unmet customer needs</p>
             <Stagger className="mt-4 space-y-2.5 text-sm">
               {[['Slow support replies', 5, 11], ['Per-seat price jumps', 2, 7], ['No calendar sync', 8, 4]].map(([t, n, c]) => (
                 <div key={t as string} className="flex items-center justify-between gap-2 rounded-lg bg-[#FFF8EE] px-3 py-2 ring-1 ring-[#F2A33A]/25">
@@ -163,7 +164,7 @@ export default function Landing() {
 
           {/* Changes since last run */}
           <Reveal delay={0.2} className={`${card} p-6 md:col-span-2`}>
-            <p className={label}>Changes since last run</p>
+            <p className={label}>Market changes since last run</p>
             <Stagger className={`${mono} mt-4 space-y-2 text-xs`} gap={0.18}>
               {[
                 <div key="a" className="rounded-md bg-[#FDECEC] px-2 py-1.5 text-[#9B2C2C] line-through decoration-[#9B2C2C]/40">− Competitor B · team plan $12/seat</div>,
@@ -182,7 +183,7 @@ export default function Landing() {
           <p className={label}>Sources</p>
           <ScrollDarken
             className={`${display} mt-4 max-w-4xl text-3xl leading-[1.15] font-semibold sm:text-[2.75rem]`}
-            text="No source, no claim. Every gap, idea and plan links to the pages it came from, and a verification step removes anything that cannot be traced."
+            text="Recommendations you can trust. Every gap, opportunity and action links to the pages it came from, and a verification step removes anything that cannot be traced."
           />
           <SourcesDemo />
         </div>
@@ -208,7 +209,7 @@ export default function Landing() {
       <section className="px-5 pb-20">
         <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3A5E] via-[#0F4C7A] to-[#1D9BF0] px-6 py-16 text-center text-white sm:px-12">
           <h2 className={`${display} mx-auto max-w-2xl text-3xl font-semibold sm:text-4xl`}>
-            Turn your competitors’ complaints into your roadmap. <span className="text-white/50">Start with a URL or a single sentence.</span>
+            Find your next growth move. <span className="text-white/50">Start with a URL or a single sentence.</span>
           </h2>
           <div className="mx-auto mt-8 w-full max-w-xl">
             <CtaGlow>
@@ -229,7 +230,7 @@ export default function Landing() {
           <Reveal y={10} className="col-span-2 sm:col-span-3 md:col-span-1">
             <a href="/" aria-label={APP_NAME} className="inline-block"><img src="/logo.png" alt="" className="h-8 w-auto" /></a>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#0A1F33]/60">
-              Competitive research that shows where competitors fall short, and what to do about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
+              Evidence-based growth plans: find the gaps in your market and the actions that close them.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
             </p>
           </Reveal>
           {FOOTER.map(([title, links], i) => (

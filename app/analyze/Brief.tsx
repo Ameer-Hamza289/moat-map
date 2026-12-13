@@ -15,7 +15,7 @@ const focus = 'rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2
 const muted = 'text-[#0A1F33]/60';
 
 const TITLES: Record<string, string> = {
-  summary: 'Summary', ideas: 'Ranked ideas', market: 'Where the market is open',
+  summary: 'Summary', ideas: 'Ranked opportunities', market: 'Where the market is open',
   competitors: 'Competitors', timemachine: 'Time machine', changes: 'Since last run', sources: 'Sources',
 };
 

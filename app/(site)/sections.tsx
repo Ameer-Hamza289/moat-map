@@ -111,7 +111,7 @@ export function BeforeAfter() {
 
       {/* With one run: the brief, set as type */}
       <div ref={briefRef}>
-        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With one run · cited brief for cal.com</p>
+        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With MoatMap · growth brief for cal.com</p>
         <Appear p={q} at={0} className="mt-6">
           <p className={`${display} text-2xl leading-snug font-semibold sm:text-[1.7rem]`}>
             {words.map((w, i) => (

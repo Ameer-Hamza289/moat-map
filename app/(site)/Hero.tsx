@@ -32,8 +32,8 @@ const HERO_CSS = `
 
 const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'competitor-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'competitor-a.com/changelog'];
 
-const BEFORE = ['Find', 'where', 'your', 'competitors’', 'customers', 'are'];
-const AFTER = ['Win', 'them', 'over.'];
+const BEFORE = ['See', 'what', 'your', 'market', 'is'];
+const AFTER = ['Turn', 'it', 'into', 'growth.'];
 const wordDelay = (i: number) => ({ animationDelay: `${200 + i * 40}ms` });
 
 /** "https://www.Acme.com/pricing?x" → "acme.com" */
@@ -83,13 +83,13 @@ export default function Hero() {
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           <p className={`hero-rise ${mono} mb-5 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
             <span className="relative flex size-1.5"><span className="absolute inset-0 animate-ping rounded-full bg-[#1D9BF0] opacity-60 motion-reduce:hidden" /><span className="size-1.5 rounded-full bg-[#1D9BF0]" /></span>
-            AI competitive research · every claim cited
+            AI growth research · every recommendation cited
           </p>
 
           <h1 className={`${display} text-balance text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
             {BEFORE.map((w, i) => <span key={w}><span className="hero-word" style={wordDelay(i)}>{w}</span>{' '}</span>)}
             <span className="whitespace-nowrap"><span className="hero-word relative text-[#1D9BF0]" style={wordDelay(BEFORE.length)}>
-              unhappy
+              missing
               <svg aria-hidden viewBox="0 0 200 12" preserveAspectRatio="none" className="absolute -bottom-1.5 left-0 h-3 w-full overflow-visible">
                 <path d="M3 8 C 50 2, 140 2, 197 6" pathLength={1} fill="none" stroke="#7CC8F5" strokeWidth={5} strokeLinecap="round" className="hero-underline" />
               </svg>
@@ -99,7 +99,7 @@ export default function Hero() {
           </h1>
 
           <p className="hero-rise mt-6 max-w-2xl text-lg leading-relaxed text-[#0A1F33]/65" style={{ animationDelay: '600ms' }}>
-            MoatMap reads your site, identifies your closest competitors and analyzes what their customers say in forums and reviews. You get a cited brief with market gaps, ranked opportunities and a first-week plan.
+            MoatMap researches your market to find where customers are underserved and what they are asking for. It ranks every growth opportunity by impact and effort, then hands you a step-by-step action plan. Each recommendation links to the evidence behind it.
           </p>
 
           {/* One card: a website or a short description */}

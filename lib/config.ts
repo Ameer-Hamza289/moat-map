@@ -3,7 +3,7 @@
 // ============================================================
 
 export const APP_NAME = 'MoatMap';
-export const APP_TAGLINE = 'Competitive research in minutes. Enter your website or describe your business: MoatMap finds your closest competitors, analyzes what their customers complain about, and delivers a cited brief with market gaps, ranked opportunities and an implementation plan.';
+export const APP_TAGLINE = 'Find the gaps in your market and grow into them. MoatMap researches your market, uncovers what customers want and are not getting, ranks the growth opportunities by impact and effort, and gives you a cited, step-by-step action plan.';
 
 // One-click demo startups for the strategy agent.
 export const EXAMPLE_STARTUPS = ['cal.com', 'posthog.com', 'plausible.io'];
