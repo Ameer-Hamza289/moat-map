@@ -6,7 +6,7 @@ import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
 import type { CompetitorIntel, Idea, Plan, StrategyFinal } from '@/lib/strategy';
 import type { CompetitorHistory, Prediction, TimeMachine as TM } from '@/lib/timemachine';
 import { Bar, Reveal } from '../(site)/motion';
-import { planFor, rankIdeas, sectionsFor, sourceFor } from './brief-data';
+import { planFor, priceRange, rankIdeas, sectionsFor, sourceFor, timelinePeriods, type Change, type Period } from './brief-data';
 
 const mono = 'font-[family-name:var(--font-mono)]';
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
@@ -192,6 +192,98 @@ function Competitors({ list }: { list: CompetitorIntel[] }) {
   );
 }
 
+const month = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** "Jan 2023 → Jun 2025", or one date when the two archived copies are close together. */
+const window_ = (p: Period) => (p.since && Date.parse(p.at) - Date.parse(p.since) > 90 * 86400000 ? `${month(p.since)} → ${month(p.at)}` : month(p.at));
+
+const TAG: Record<Change['type'], [string, string]> = {
+  price: ['Pricing', 'bg-[#1D9BF0]/12 text-[#0B6DB7]'],
+  headline: ['Headline', 'bg-[#6a4ce2]/10 text-[#4B33B5]'],
+  plans: ['Plans', 'bg-[#F2A33A]/15 text-[#8A5A0B]'],
+  terms: ['Messaging', 'bg-[#0A1F33]/6 text-[#0A1F33]/70'],
+  text: ['Change', 'bg-[#0A1F33]/6 text-[#0A1F33]/70'],
+};
+
+function Pill({ kind, children }: { kind: '+' | '−'; children: ReactNode }) {
+  return (
+    <span className={`${mono} inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${kind === '+' ? 'bg-[#E8F7EE] text-[#1F6B3A]' : 'bg-[#FDECEC] text-[#9B2C2C] line-through decoration-[#9B2C2C]/40'}`}>
+      <span aria-hidden className="no-underline">{kind}</span>{children}
+    </span>
+  );
+}
+
+function ChangeRow({ c }: { c: Change }) {
+  const [label, tone] = c.type === 'text' ? [c.label, TAG.text[1]] : TAG[c.type];
+  const body = (() => {
+    switch (c.type) {
+      case 'price': return (
+        <>
+          <p>
+            <span className={muted}>Price range </span><span className={`${mono} text-sm`}>{priceRange(c.from)}</span>
+            <span className="mx-1.5 text-[#1D9BF0]">→</span><span className={`${mono} text-sm font-semibold`}>{priceRange(c.to)}</span>
+            <span className={`ml-2 text-sm ${muted}`}>{[c.added.length && `${c.added.length} new`, c.removed.length && `${c.removed.length} removed`].filter(Boolean).join(' · ')}</span>
+            <Cites ns={c.n ? [c.n] : []} />
+          </p>
+          {(c.added.length > 0 || c.removed.length > 0) && (
+            <details className="group mt-1.5">
+              <summary className={`cursor-pointer list-none text-sm text-[#0B6DB7] hover:underline [&::-webkit-details-marker]:hidden`}>
+                <span className="group-open:hidden">Show price details</span><span className="hidden group-open:inline">Hide price details</span>
+              </summary>
+              <div className="mt-2 space-y-1.5">
+                {c.added.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className={`w-16 text-xs ${muted}`}>New</span>{c.added.map((p) => <Pill key={p} kind="+">{p}</Pill>)}</div>}
+                {c.removed.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className={`w-16 text-xs ${muted}`}>Removed</span>{c.removed.map((p) => <Pill key={p} kind="−">{p}</Pill>)}</div>}
+              </div>
+            </details>
+          )}
+        </>
+      );
+      case 'headline': return (
+        <p>
+          <span className={`${muted} line-through decoration-[#0A1F33]/25`}>“{c.from}”</span>
+          <span className="mx-1.5 text-[#1D9BF0]">→</span>
+          <span className="font-semibold">“{c.to}”</span><Cites ns={c.n ? [c.n] : []} />
+        </p>
+      );
+      case 'plans': return (
+        <p className="flex flex-wrap items-center gap-1.5">
+          {c.added.map((p) => <Pill key={`+${p}`} kind="+">{p}</Pill>)}{c.removed.map((p) => <Pill key={`-${p}`} kind="−">{p}</Pill>)}<Cites ns={c.n ? [c.n] : []} />
+        </p>
+      );
+      case 'terms': return (
+        <p className="flex flex-wrap items-center gap-1.5">
+          {c.started.length > 0 && <span className={`text-sm ${muted}`}>Now mentions</span>}{c.started.map((t) => <Pill key={`+${t}`} kind="+">{t}</Pill>)}
+          {c.stopped.length > 0 && <span className={`text-sm ${muted} ${c.started.length ? 'ml-2' : ''}`}>Dropped</span>}{c.stopped.map((t) => <Pill key={`-${t}`} kind="−">{t}</Pill>)}
+          <Cites ns={c.n} />
+        </p>
+      );
+      case 'text': return <p>{c.text}<Cites ns={c.n ? [c.n] : []} /></p>;
+    }
+  })();
+  return (
+    <li className="grid gap-1 sm:grid-cols-[88px_minmax(0,1fr)] sm:gap-3">
+      <span><span className={`${mono} inline-block rounded px-1.5 py-0.5 text-[10px] tracking-wider uppercase ${tone}`}>{label}</span></span>
+      <div className="min-w-0 break-words text-[15px]">{body}</div>
+    </li>
+  );
+}
+
+/** What changed, one block per archive window, newest first. Windows after the slider's date are dimmed. */
+function Timeline({ periods, at }: { periods: Period[]; at: string }) {
+  return (
+    <ol className="relative mt-5 space-y-5 border-l border-[#BFE3FA] pl-5">
+      {periods.map((p) => (
+        <li key={`${p.since}-${p.at}`} className={`relative transition-opacity ${p.at > at ? 'opacity-40' : ''}`}>
+          <span aria-hidden className="absolute top-1.5 -left-[25px] size-2.5 rounded-full bg-[#1D9BF0] ring-4 ring-white" />
+          <p className={`${mono} text-xs font-medium text-[#0B6DB7]`} title={p.since ? `Between archived copies of ${p.since} and ${p.at}` : p.at}>
+            {window_(p)}<span className={`ml-2 font-normal ${muted}`}>{p.changes.length} {p.changes.length === 1 ? 'change' : 'changes'}</span>
+          </p>
+          <ul className="mt-2 space-y-2.5">{p.changes.map((c, k) => <ChangeRow key={k} c={c} />)}</ul>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** One competitor's archived versions on a slider: scrub through time and see what the site said then. */
 function History({ h }: { h: CompetitorHistory }) {
   // One stop per archive date; the pricing and home versions of that date are shown together.
@@ -205,7 +297,7 @@ function History({ h }: { h: CompetitorHistory }) {
     <div className={`border-b ${rule} py-6`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h3 className={`${display} text-xl font-semibold`}>{h.competitor}</h3>
-        <span className={`${mono} text-xs ${muted}`}>{dates.length} archived dates · {dates[0]?.slice(0, 7)} to {dates.at(-1)?.slice(0, 7)}</span>
+        <span className={`${mono} text-xs ${muted}`}>{dates.length} archived {dates.length === 1 ? 'date' : 'dates'} · {dates[0]?.slice(0, 7)} to {dates.at(-1)?.slice(0, 7)}</span>
       </div>
       {dates.length > 1 && (
         <div className="mt-3">
@@ -220,22 +312,13 @@ function History({ h }: { h: CompetitorHistory }) {
         {pricing && (
           <p className="mt-2">
             <span className={`${mono} text-[11px] text-[#0A1F33]/45`}>Pricing </span>
-            {pricing.prices.length ? pricing.prices.join(' · ') : 'no prices shown'}{pricing.free && <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-xs ring-1 ring-[#1D9BF0]/30">free plan</span>}
+            {pricing.prices.length ? <><span className={`${mono} font-semibold`}>{priceRange(pricing.prices)}</span><span className={`text-sm ${muted}`}> · {pricing.prices.length} {pricing.prices.length === 1 ? 'price' : 'prices'} listed</span></> : 'no prices shown'}{pricing.free && <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-xs ring-1 ring-[#1D9BF0]/30">free plan</span>}
             {pricing.plans.length > 0 && <span className={muted}> · {pricing.plans.join(', ')}</span>}<Cites ns={pricing.n ? [pricing.n] : []} />
           </p>
         )}
         {(home?.terms.length ?? 0) > 0 && <p className={`mt-2 text-sm ${muted}`}>Talks about: {[...new Set([...(home?.terms ?? []), ...(pricing?.terms ?? [])])].join(', ')}</p>}
       </div>
-      {h.events.length > 0 && (
-        <ol className="mt-4 space-y-1.5 text-[15px]">
-          {h.events.map((e, k) => (
-            <li key={k} className={`flex gap-3 ${e.at > at ? 'opacity-40' : ''}`}>
-              <span className={`${mono} w-20 shrink-0 text-xs leading-6 ${muted}`} title={e.since ? `Between ${e.since} and ${e.at}` : undefined}>{e.since && Date.parse(e.at) - Date.parse(e.since) > 90 * 86400000 ? `${e.since.slice(0, 7)}–${e.at.slice(0, 7)}` : e.at}</span>
-              <span className="min-w-0 break-words">{e.what}<Cites ns={e.n ? [e.n] : []} /></span>
-            </li>
-          ))}
-        </ol>
-      )}
+      {h.events.length > 0 && <Timeline periods={timelinePeriods(h.events)} at={at} />}
     </div>
   );
 }
