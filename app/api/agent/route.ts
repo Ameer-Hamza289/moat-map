@@ -17,5 +17,5 @@ export async function POST(req: Request) {
     await gate.release();
     return Response.json({ error: 'Body must be {"goal": string} (max 4000 chars)' }, { status: 400 });
   }
-  return ndjson<AgentEvent>(() => gate.track(researchWeb(goal, { owner, maxCredits: Math.min(MAX_CREDITS, gate.creditsLeft) })), (message) => ({ type: 'error', message }));
+  return ndjson<AgentEvent>(() => gate.run(MAX_CREDITS, (credits) => researchWeb(goal, { owner, maxCredits: credits })) as AsyncGenerator<AgentEvent>, (message) => ({ type: 'error', message }));
 }

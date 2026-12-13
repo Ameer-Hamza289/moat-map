@@ -15,6 +15,8 @@ export type DispatchOptions = {
   owner?: string;
   /** Olostep credit cap for whatever runs (the user's quota left today; lib/limits.ts). */
   maxCredits?: number;
+  /** Wait for a run slot and reserve credits (lib/limits.ts Admitted.waitTurn). Skipped for small talk, which is free. */
+  waitTurn?: (cap: number) => AsyncGenerator<AgentEvent, number | null>;
   /** Test hooks. */
   routerLLM?: LLM | null;
   followupLLM?: LLM | null;
@@ -27,10 +29,17 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
   const r = await routeInput(text, { hasBrief: !!brief, llm: opts.routerLLM });
   yield { type: 'route', route: r.route, by: r.by, reason: r.reason, need: r.need };
   const strategy = opts.strategy ?? runStrategy;
+  if (r.route === 'chat') {
+    yield { type: 'final', text: chatReply(r.chat), sources: [], credits: 0, steps: 0 };
+    return;
+  }
+  // Everything else uses the LLM and maybe credits: take a place in the shared queue and reserve the budget first.
+  if (opts.waitTurn) {
+    const reserved = yield* opts.waitTurn(opts.maxCredits ?? Infinity);
+    if (reserved === null) return;
+    opts = { ...opts, maxCredits: reserved };
+  }
   switch (r.route) {
-    case 'chat':
-      yield { type: 'final', text: chatReply(r.chat), sources: [], credits: 0, steps: 0 };
-      return;
     case 'url':
       // "our site is posthog.com, we sell to startups...": read the site, and keep the founder's words as context.
       yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits, review: true, ...(r.target && r.target !== text && { context: text }) });

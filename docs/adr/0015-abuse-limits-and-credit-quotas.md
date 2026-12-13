@@ -1,6 +1,6 @@
 # ADR 0015: Abuse limits: body cap, rate limit, one run per user, daily credit quotas
 
-- **Status:** Accepted
+- **Status:** Accepted (items 3 and 4 revised by [ADR 0016](0016-shared-run-queue-and-credit-reservation.md): strict one run per user with a heartbeat lock, a shared run queue, credits reserved up front)
 - **Date:** 2026-12-12
 
 ## Context

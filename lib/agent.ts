@@ -34,7 +34,9 @@ export type AgentEvent =
   | { type: 'error'; message: string }
   | { type: 'run'; runId: string } // strategy runs: the id to resume from
   // A strategy run paused for the user to confirm, edit or add competitors; resume it with { resume: runId, competitors }.
-  | { type: 'competitors'; runId: string; list: { name: string; website: string; why?: string }[] };
+  | { type: 'competitors'; runId: string; list: { name: string; website: string; why?: string }[] }
+  // Waiting in the shared run queue (lib/limits.ts): position 0 = starting now; reconnect = POST again with { ticket }.
+  | { type: 'queued'; position: number; etaSec: number; reconnect?: boolean; ticket?: string };
 
 export type AgentOptions = {
   llm?: LLM;

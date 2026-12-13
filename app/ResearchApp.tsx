@@ -18,6 +18,7 @@ type Email = { subject: string; body: string; writer: string; credits: number };
 // Research and compare remain only so chats saved before the modes were dropped can still Try again.
 const ENDPOINT = { strategy: '/api/strategy', one: '/api/research', compare: '/api/compare' } as const;
 const MAX_Q = 2000; // message length cap, so a follow-up plus its context fits the 4000-char goal
+const IN_LINE = 'Waiting in line:'; // the queue status line (lib/limits.ts), replaced as the place in line changes
 
 const mono = 'font-[family-name:var(--font-mono)]';
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
@@ -233,25 +234,36 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      // A run of this user's still going on the server (stopped, or cut off by a reload) is replaced by this one (lib/limits.ts).
-      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal });
-      if (!res.ok || !res.body) {
-        // Usage limits (429/503) say what to do, such as when the daily budget resets: show that text.
-        const said = [429, 503].includes(res.status) ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
-        patch(t.id, (x) => ({ ...x, error: said || httpError(res.status, t.kind) }));
-        return;
-      }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) if (line.trim()) handle(t.id, JSON.parse(line));
-      }
+      // One run per user (lib/limits.ts): the server answers 409 while another of this user's runs is going.
+      // While the app is busy the stream waits in a shared line; after a while it hands back a ticket, and we
+      // reconnect with it right away to keep our place.
+      let ticket: string | null = null;
+      do {
+        const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ticket ? { ...(body as object), ticket } : body), signal: ac.signal });
+        ticket = null;
+        if (!res.ok || !res.body) {
+          // Usage limits (409/429/503) say what to do, such as when the daily budget resets: show that text.
+          const said = [409, 429, 503].includes(res.status) ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null;
+          patch(t.id, (x) => ({ ...x, error: said || httpError(res.status, t.kind) }));
+          return;
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = '';
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() ?? '';
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const e = JSON.parse(line);
+            if (e.type === 'queued' && e.reconnect && e.ticket) ticket = e.ticket;
+            handle(t.id, e);
+          }
+        }
+      } while (ticket);
     } catch (e: any) {
       patch(t.id, (x) => (e?.name === 'AbortError' ? { ...x, stopped: true } : { ...x, error: publicError(e?.message ?? String(e)) }));
     } finally {
@@ -286,6 +298,15 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
         break;
       case 'competitors': // paused: the user confirms the list (CompetitorReview), then the run resumes from here
         patch(id, (t) => ({ ...t, resume: e.runId, review: e.list }));
+        break;
+      case 'queued': // waiting for a free slot: one status line, replaced as the place in line changes, gone once it starts
+        patch(id, (t) => ({
+          ...t,
+          steps: [
+            ...t.steps.filter((s) => !(s.kind === 'text' && s.text.startsWith(IN_LINE))),
+            ...(e.position > 0 ? [{ kind: 'text' as const, text: `${IN_LINE} you're #${e.position}, about ${Math.max(1, Math.round(e.etaSec / 60))} min. MoatMap runs a few analyses at a time.`, at: Date.now() - t.startedAt }] : []),
+          ],
+        }));
         break;
       case 'run': // a strategy run's id, so Try again can resume it even after the page was closed
         patch(id, (t) => ({ ...t, resume: e.runId }));

@@ -247,7 +247,7 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | LLM provider down mid-run | Failover per call to the next keyed provider, with a 60 s circuit breaker; if all are down, the stage re-runs on Olostep and the brief says which stages degraded ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)) |
 | Unhandled error or client disconnect | The trace is saved as `failed` or `aborted`; completed stages are checkpointed and `{"resume": run id}` continues without redoing them ([ADR 0011](adr/0011-stage-checkpoints-and-resume.md)) |
 | Junk or off-topic input ("hi", keyboard mash) | The input router replies with an example and spends 0 credits; a classifier outage falls back to a heuristic ([ADR 0014](adr/0014-input-router-before-the-pipeline.md)) |
-| Spam, scripted loops, many tabs, huge bodies | Body cap (413), per-user rate limit (429), one run per user (a new run takes the lock over), per-user and global daily credit quotas, a per-user daily LLM token quota, the first 2 failed runs a day free, stop spending when the client disconnects ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)) |
+| Spam, scripted loops, many tabs, huge bodies | Body cap (413), per-user rate limit (429), one run per user (409 while one runs, heartbeat lock), a shared queue of 3 running slots with position and ETA, credits reserved atomically at start and settled to actual spend, per-user and global daily credit quotas, a per-user daily LLM token quota, the first 2 failed runs a day free, stop spending when the client disconnects ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)) |
 | Prompt injection in a scraped page | Fenced `<source>` blocks, an untrusted-data policy in every prompt, an instruction filter with flags on the ledger, and no tools in the strategy agents ([ADR 0010](adr/0010-prompt-injection-defense.md)) |
 
 **Observability:**
@@ -304,6 +304,7 @@ How the eval is set up:
 | [0013](adr/0013-competitor-time-machine-and-backtested-forecasts.md) | Competitor time machine: Wayback history read through Olostep, forecasts, point-in-time backtest, hash-chained ledger |
 | [0014](adr/0014-input-router-before-the-pipeline.md) | An input router (free rules, then one small-model call) sends each message to the pipeline, a description run, a brief-only follow-up, or a zero-credit reply |
 | [0015](adr/0015-abuse-limits-and-credit-quotas.md) | Abuse limits: body cap, per-user rate limit, one run at a time, per-user and global daily credit quotas, stop spending when the client leaves |
+| [0016](adr/0016-shared-run-queue-and-credit-reservation.md) | Shared run queue on MongoDB, not BullMQ or Redis (3 slots, max 20 waiting, position and ETA), strict one run per user, credits reserved up front and settled to actual spend |
 
 ## 11. Known limits and next steps
 
