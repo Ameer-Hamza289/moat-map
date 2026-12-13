@@ -16,7 +16,7 @@ export const maxDuration = 300;
 
 export async function POST(req: Request) {
   const owner = (await getSession())?.email; // proxy.ts already requires a session
-  // Body cap, rate limit, one run at a time, daily credit quota (lib/limits.ts, ADR 0015).
+  // Body cap, rate limit, one run at a time, shared queue, daily credit quota (lib/limits.ts, ADR 0015).
   const gate = await admit(req, owner, { spends: true, maxBytes: 256_000 }); // a follow-up carries the brief
   if (!gate.ok) return gate.response;
   const { startup, resume, brief, goal } = (gate.body ?? {}) as { startup?: string; resume?: string; brief?: unknown; goal?: string };
@@ -24,12 +24,12 @@ export async function POST(req: Request) {
   // Descriptions and follow-up questions are longer than a URL: allow up to 2000 characters.
   const text = typeof startup === 'string' && startup.trim() && startup.length <= 2000 ? startup.trim() : '';
   if (typeof resume === 'string' && /^[\w.-]{1,120}$/.test(resume)) {
-    return ndjson<any>(() => gate.track(runStrategy(text, { resume, owner, maxCredits })), (message) => ({ type: 'error', message }));
+    return ndjson<any>(() => gate.run(maxCredits, (credits) => runStrategy(text, { resume, owner, maxCredits: credits })), (message) => ({ type: 'error', message }));
   }
   if (!text) {
     await gate.release();
     return Response.json({ error: 'Body must be {"startup": string} (a URL, company name, description or follow-up) or {"resume": run id}' }, { status: 400 });
   }
   const g = typeof goal === 'string' && goal.length <= 4000 ? goal : undefined;
-  return ndjson<any>(() => gate.track(dispatch(text, { owner, brief, goal: g, maxCredits })), (message) => ({ type: 'error', message }));
+  return ndjson<any>(() => gate.track(dispatch(text, { owner, brief, goal: g, maxCredits, waitTurn: gate.waitTurn })), (message) => ({ type: 'error', message }));
 }

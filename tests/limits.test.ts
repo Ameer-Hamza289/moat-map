@@ -43,23 +43,21 @@ describe('admit', () => {
     expect((await admit(post({}), 'b@x.com', { spends: false })).ok).toBe(true);
   });
 
-  it('runs one at a time per user: a new run replaces the old, which stops and still counts its credits', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
+  it('runs one at a time per user: a second request is refused until the first ends, or its lock expires', async () => {
     const first = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
-    let after = 0;
-    async function* slow() { yield { type: 'tool_result', credits: 30 } as any; vi.advanceTimersByTime(3000); yield { type: 'tool_result', credits: 30 } as any; after++; yield { type: 'final', credits: 60 } as any; }
-    const it1 = first.track(slow());
-    await it1.next();
-    const second = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
-    expect(second.ok).toBe(true); // a stale or abandoned run never blocks the next one
-    expect((await it1.next()).done).toBe(true); // the old run stops at its next event
-    expect(after).toBe(0);
-    await drain(second.track(spend(10)));
+    const second = await admit(post({}), 'a@x.com', { spends: true });
+    expect(second.ok ? 200 : second.response.status).toBe(409);
+    expect((await (second as any).response.json()).error).toMatch(/already have an analysis running/);
+    expect((await admit(post({}), 'b@x.com', { spends: true })).ok).toBe(true); // other users are unaffected
+    await drain(first.track(spend(10)));
     const third = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
-    expect(third.creditsLeft).toBe(130); // 200 - 60 (old run, both steps it paid for) - 10
-    await third.release();
-    await first.release(); // the replaced run's release leaves the newer lock alone
+    expect(third.ok).toBe(true);
+    // A run whose server died stops sending heartbeats: its lock expires and the user can start again.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.advanceTimersByTime(46_000);
+    expect((await admit(post({}), 'a@x.com', { spends: true })).ok).toBe(true);
     vi.useRealTimers();
+    await third.release();
   });
 
   it('frees the lock when the route rejects the body', async () => {
@@ -169,6 +167,117 @@ describe('admit', () => {
     const again = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
     expect(again.ok).toBe(true);
     expect(again.creditsLeft).toBe(170);
+  });
+});
+
+describe('queue and credit reservation', () => {
+  beforeEach(() => {
+    vi.stubEnv('LIMIT_QUEUE_POLL_MS', '5');
+    vi.stubEnv('LIMIT_REQUESTS_PER_MINUTE', '50');
+  });
+  const events = async (g: AsyncGenerator<any>) => { const out: any[] = []; for await (const e of g) out.push(e); return out; };
+
+  it('reserves credits atomically, so a burst of runs cannot overshoot the global cap', async () => {
+    // global 300, user 200: the first run reserves 200, the second only the 100 left, the third is refused.
+    const gates = (await Promise.all(['a', 'b', 'c'].map((u) => admit(post({}), `${u}@x.com`, { spends: true })))) as Admitted[];
+    expect(gates.every((g) => g.ok && g.creditsLeft === 200)).toBe(true); // all three read the same counters
+    vi.stubEnv('LIMIT_MAX_RUNNING', '5');
+    let finish!: () => void;
+    const hold = new Promise<void>((r) => { finish = r; });
+    const turns = gates.map((g) => g.run(250, async function* (credits) { yield { type: 'text', text: String(credits) } as any; await hold; yield { type: 'final', credits: 0 } as any; }));
+    const firsts = await Promise.all(turns.map((t) => t.next()));
+    const texts = firsts.map((r) => r.value as any).filter((e) => e.type === 'text').map((e) => e.text).sort();
+    const errors = firsts.map((r) => r.value as any).filter((e) => e.type === 'error');
+    expect(texts).toEqual(['100', '200']); // 200 + 100 = the 300 global cap, never more
+    expect(errors).toEqual([{ type: 'error', message: expect.stringMatching(/app has used its research budget/) }]);
+    finish();
+    await Promise.all(turns.map(drain));
+  });
+
+  it('settles the counters to the actual spend after the run', async () => {
+    const g = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    await drain(g.run(250, () => spend(70))); // reserved 200, spent 70
+    const next = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    expect(next.creditsLeft).toBe(130);
+    await next.release();
+  });
+
+  it('keeps a run that was cut off before settling charged its reservation', async () => {
+    const g = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    const credits = await (async () => { const w = g.waitTurn(150); for (;;) { const r = await w.next(); if (r.done) return r.value; } })();
+    expect(credits).toBe(150); // the function is killed here: no settle, no release
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.advanceTimersByTime(46_000); // the lock and the slot expire without heartbeats
+    const next = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    vi.useRealTimers();
+    expect(next.creditsLeft).toBe(50);
+    await next.release();
+  });
+
+  it('queues runs past the slot limit, first come first served, with position and ETA', async () => {
+    vi.stubEnv('LIMIT_MAX_RUNNING', '1');
+    vi.stubEnv('LIMIT_USER_DAILY_CREDITS', '100');
+    vi.stubEnv('LIMIT_GLOBAL_DAILY_CREDITS', '1000');
+    let finishA!: () => void;
+    const aDone = new Promise<void>((r) => { finishA = r; });
+    const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    const b = (await admit(post({}), 'b@x.com', { spends: true })) as Admitted;
+    const runA = a.run(100, async function* () { yield { type: 'text', text: 'a working' } as any; await aDone; yield { type: 'final', credits: 10 } as any; });
+    expect((await runA.next()).value).toMatchObject({ type: 'text' }); // a has the only slot
+    const runB = b.run(100, async function* () { yield { type: 'final', credits: 10 } as any; });
+    const first = (await runB.next()).value as any;
+    expect(first).toMatchObject({ type: 'queued', position: 1, etaSec: 150 });
+    finishA();
+    await drain(runA);
+    const rest = await events(runB);
+    expect(rest.map((e) => e.type)).toEqual(['queued', 'final']);
+    expect(rest[0].position).toBe(0); // "your turn"
+  });
+
+  it('refuses new arrivals when the line is full', async () => {
+    vi.stubEnv('LIMIT_MAX_RUNNING', '1');
+    vi.stubEnv('LIMIT_QUEUE_MAX', '1');
+    vi.stubEnv('LIMIT_USER_DAILY_CREDITS', '100');
+    vi.stubEnv('LIMIT_GLOBAL_DAILY_CREDITS', '1000');
+    const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    const runA = a.run(100, async function* () { yield { type: 'text', text: '' } as any; await new Promise(() => {}); });
+    await runA.next();
+    const b = (await admit(post({}), 'b@x.com', { spends: true })) as Admitted;
+    const runB = b.run(100, () => spend(1));
+    await runB.next(); // b is waiting
+    const c = await admit(post({}), 'c@x.com', { spends: true });
+    expect(c.ok ? 200 : c.response.status).toBe(503);
+    expect(await (c as any).response.json()).toEqual({ error: expect.stringMatching(/at capacity/) });
+    await runB.return(undefined);
+    expect((await admit(post({}), 'c@x.com', { spends: true })).ok).toBe(true); // b left the line
+  });
+
+  it('hands a long wait back to the client with a ticket, and the reconnect keeps its place and its lock', async () => {
+    vi.stubEnv('LIMIT_MAX_RUNNING', '1');
+    vi.stubEnv('LIMIT_QUEUE_WAIT_SECONDS', '0.05');
+    vi.stubEnv('LIMIT_USER_DAILY_CREDITS', '100');
+    vi.stubEnv('LIMIT_GLOBAL_DAILY_CREDITS', '1000');
+    let finishA!: () => void;
+    const aDone = new Promise<void>((r) => { finishA = r; });
+    const a = (await admit(post({}), 'a@x.com', { spends: true })) as Admitted;
+    const runA = a.run(100, async function* () { yield { type: 'text', text: '' } as any; await aDone; yield { type: 'final', credits: 5 } as any; });
+    await runA.next();
+    const b = (await admit(post({}), 'b@x.com', { spends: true })) as Admitted;
+    const out = await events(b.run(100, () => spend(1)));
+    const last = out.at(-1);
+    expect(last).toMatchObject({ type: 'queued', position: 1, reconnect: true, ticket: expect.any(String) });
+    // Someone else can't jump the line while b reconnects, and b's own lock is still b's.
+    expect((await admit(post({}), 'b@x.com', { spends: true })).ok).toBe(false);
+    const c = (await admit(post({}), 'c@x.com', { spends: true })) as Admitted;
+    const runC = c.run(100, () => spend(1));
+    expect((await runC.next()).value).toMatchObject({ type: 'queued', position: 2 });
+    const b2 = (await admit(post({ ticket: last.ticket }), 'b@x.com', { spends: true })) as Admitted;
+    expect(b2.ok).toBe(true);
+    finishA();
+    await drain(runA);
+    const rest = await events(b2.run(100, () => spend(1)));
+    expect(rest.map((e) => e.type)).toEqual(['queued', 'tool_result', 'final']);
+    await runC.return(undefined);
   });
 });
 

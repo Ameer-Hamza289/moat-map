@@ -37,7 +37,7 @@ All routes run on the Node runtime. Streaming routes set `maxDuration = 300`.
 | `voice.ts`, `timemachine.ts`, `critic.ts`, `guard.ts` | Complaint verification, competitor history, cite-or-drop, prompt-injection defense |
 | `olostep.ts`, `llm.ts`, `pricing.ts` | Olostep client, LLM adapter with failover, token prices |
 | `telemetry.ts`, `schemas.ts`, `store.ts`, `stream.ts` | Run ledger and spans, zod contracts, checkpoints/snapshots/traces, NDJSON streaming |
-| `limits.ts` | Abuse limits and daily quotas ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
+| `limits.ts` | Abuse limits and daily quotas ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)), shared run queue and credit reservation ([ADR 0016](../docs/adr/0016-shared-run-queue-and-credit-reservation.md)) |
 | `auth.ts`, `admin.ts`, `password.ts` | Sessions and roles, admin helpers and audit log, scrypt hashing (used only by `seed:admin`) |
 | `db.ts`, `ratings.ts`, `notion.ts`, `env.ts`, `config.ts` | MongoDB collections, star ratings, the switched-off Notion client, env check, product config |
 
@@ -150,7 +150,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `OLOSTEP_TIMEOUT_MS` / `LLM_TIMEOUT_MS` | `90000` / `120000` | Per-request timeouts |
 | `OLOSTEP_CACHE_TTL_MS` / `OLOSTEP_CACHE_MAX` | `86400000` / `2000` | Response cache lifetime and size, per server process |
 | `STREAM_BUDGET_MS` | `280000` | A stream ends itself with a resumable error before the platform's 300 s limit |
-| `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens (`LIMIT_USER_DAILY_TOKENS`, 400k), free failed runs (`LIMIT_FREE_FAILED_RUNS`, 2), one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
+| `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens (`LIMIT_USER_DAILY_TOKENS`, 400k), free failed runs (`LIMIT_FREE_FAILED_RUNS`, 2), one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)), runs at once and queue length (`LIMIT_MAX_RUNNING` 3, `LIMIT_QUEUE_MAX` 20, [ADR 0016](../docs/adr/0016-shared-run-queue-and-credit-reservation.md)) |
 | `OLOSTEP_USD_PER_1K_CREDITS` | `0.5` | Used by the cost report |
 | `LLM_JUDGE_MODEL` | last worker model | Eval judge |
 | `EVAL_MAX_CREDITS` | `600` | Credit budget for a whole `npm run eval` |
