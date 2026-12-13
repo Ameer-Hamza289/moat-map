@@ -34,11 +34,41 @@ const saveable = (turns: Turn[]) => turns.map(({ running, ...t }) => t);
 // A turn saved mid-run whose page was closed: reopen it as stopped, so Try again resumes it.
 const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error && !t.review) }));
 
+// The start box's placeholder types these out one at a time: a site alone, a site with a note, a description alone.
+const EXAMPLES = [
+  'cal.com',
+  'linear.app — we sell to engineering teams of 10 to 200 people',
+  'A design agency for UI, game art, posters and logos, working with indie studios',
+];
+const START_HINT = 'Paste your website, or describe your business in a sentence or two';
+
+/** Typewriter placeholder: types an example, holds it, deletes it, moves to the next. Static with reduced motion. */
+function useTypedPlaceholder(active: boolean): string {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (!active || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let i = 0, n = 0, deleting = false, timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const full = EXAMPLES[i];
+      n += deleting ? -1 : 1;
+      setText(full.slice(0, n));
+      let wait = deleting ? 18 : 45 + Math.random() * 40; // uneven, like real typing
+      if (!deleting && n === full.length) { deleting = true; wait = 1800; }
+      else if (deleting && n === 0) { deleting = false; i = (i + 1) % EXAMPLES.length; wait = 400; }
+      timer = setTimeout(tick, wait);
+    };
+    timer = setTimeout(tick, 600);
+    return () => clearTimeout(timer);
+  }, [active]);
+  return active && text ? text : START_HINT;
+}
+
 export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup }: {
   hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string;
 }) {
   const [q, setQ] = useState(''); // the message being typed
   const [turns, setTurns] = useState<Turn[]>(() => reopen(initialTurns));
+  const typed = useTypedPlaceholder(!turns.length && !q);
   const idRef = useRef(chatId); // this chat's id; set on first save for a new chat
   const dirty = useRef(false); // a turn ran since the last save
   const turnsRef = useRef(turns);
@@ -351,7 +381,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
         ref={qRef} rows={turns.length ? 1 : 2} value={q} maxLength={MAX_Q} readOnly={running} aria-disabled={running} // not disabled: keeps focus while a turn runs
         onChange={(ev) => setQ(ev.target.value)}
         onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); send(q); } }}
-        placeholder={turns.length ? 'Ask a follow-up…' : 'Paste your website, or describe your business in a sentence or two'}
+        placeholder={turns.length ? 'Ask a follow-up…' : typed}
         aria-label={turns.length ? 'Ask a follow-up' : 'Your website, or a description of your business'} autoFocus
         className="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-4 pb-1 text-[16px] leading-7 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       />
