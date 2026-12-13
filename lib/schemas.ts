@@ -19,6 +19,8 @@ export const ProfileSchema = z.object({
   key_features: texts(10),
   pricing: text,
   differentiators: texts(5),
+  /** A personal site (portfolio, blog, résumé) that sells nothing: there are no competitors to research. */
+  personal: z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean().default(false)),
 });
 
 export const CompetitorExtractSchema = z.object({

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { AnalysisSchema, ComplaintsSchema, PlansSchema, validate } from '../lib/schemas';
+import { AnalysisSchema, ComplaintsSchema, PlansSchema, ProfileSchema, validate } from '../lib/schemas';
 import { Run } from '../lib/telemetry';
 
 describe('validate', () => {
+  it('reads the personal-site flag, defaulting to a business', () => {
+    expect(validate('profile', ProfileSchema, { personal: 'true' }).personal).toBe(true);
+    expect(validate('profile', ProfileSchema, { personal: 'nope' }).personal).toBe(false);
+    expect(validate('profile', ProfileSchema, {}).personal).toBe(false);
+  });
+
   it('passes valid output through and coerces citation ids', () => {
     const v = validate('complaints', ComplaintsSchema, { complaints: [{ about: 'Acme', theme: 'pricing', detail: 'Too expensive', source: '[4]' }] });
     expect(v.complaints[0].source).toBe(4);
