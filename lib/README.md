@@ -85,15 +85,15 @@ How the adapter works:
 
 - **`telemetry.ts`, the run ledger.** Every Olostep and LLM call is recorded as a span on the current run and step, using `AsyncLocalStorage`. A span holds credits, tokens, latency, retries and errors.
   - `report()` gives the cost by step and by model, in credits, tokens and USD.
-  - Traces are saved to `.data/runs/`.
+  - Traces are saved to MongoDB (`runs`, kept 30 days), or to `.data/runs/` without `MONGODB_URI` (`store.ts`).
   - The brief ends with a "Run cost" table.
-- **Budget guardrail.** `olo()` reserves each call's worst-case credits before sending it and throws `BudgetExceeded` past the run cap. Identical calls already in flight share one request, and cache hits count as 0 credits.
+- **Budget guardrail.** `olo()` reserves each call's worst-case credits before sending it and throws `BudgetExceeded` past the run cap. The tool loop (`agent.ts`) does the same per turn with `estimateToolCredits()`, so parallel tool calls can't overshoot its cap. Identical calls already in flight share one request, and cache hits count as 0 credits. The response cache is bounded: entries expire after 24 h (`OLOSTEP_CACHE_TTL_MS`) and the oldest are evicted past 2,000 (`OLOSTEP_CACHE_MAX`).
 - **`schemas.ts`.** Zod contracts check every LLM JSON output at agent boundaries. Invalid items are repaired or dropped and defaults fill in. The result for each output (valid, repaired or defaulted) is recorded.
 - **`pricing.ts`.** List prices for each model and for Olostep credits, used by the cost report.
 - **Timeouts:** Olostep calls time out after 90 s (`OLOSTEP_TIMEOUT_MS`) and LLM calls after 120 s (`LLM_TIMEOUT_MS`). Timeouts and network errors are retried with backoff.
 - **Failover (`llm.ts`).** `getLLM()` returns a chain of every provider with a key. An outage moves a call to the next provider, and a 60 s circuit breaker skips a dead one. If all are down, the stage re-runs on Olostep and is listed in `quality.degraded`.
 - **`guard.ts`, prompt-injection defense.** Sources go into prompts as fenced `<source>` blocks with an untrusted-data policy, and instruction-like phrases are removed and counted (`cost.injectionFlags`).
-- **Checkpoints.** Each finished stage is saved to `.data/runs/<run id>.checkpoint.json`. A crash saves the trace and returns the run id; `POST /api/strategy {"resume": "<run id>"}` continues from the last finished stage.
+- **Checkpoints.** Each finished stage is saved (MongoDB `checkpoints`, or `.data/runs/<run id>.checkpoint.json` without a database). A crash saves the trace and returns the run id; `POST /api/strategy {"resume": "<run id>"}` continues from the last finished stage.
 - **`eval/`.** `npm run eval` first runs a prompt-injection probe (`lib/eval/injection.ts`, no credits), then runs the golden set (`eval/golden.json`) and computes the metrics in `lib/eval/metrics.ts`. A cross-family LLM judge (`lib/eval/judge.ts`) scores the results, which are written to `eval/results/latest.md`.
 - **`npm test`.** Runs the Vitest unit tests and a mock end-to-end pipeline run.
 
@@ -104,18 +104,26 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | Var | Default | Notes |
 | --- | --- | --- |
 | `OLOSTEP_API_KEY` | (required) | |
-| `GROQ_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | | The first one with a real key wins, unless `LLM_PROVIDER` is set |
-| `LLM_PROVIDER` | auto | `groq`, `claude`, `openai` or `none` (Olostep-only) |
+| `GROQ_API_KEY` / `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `OPENROUTER_API_KEY` | | The first one with a real key wins, unless `LLM_PROVIDER` is set; the others become failover targets |
+| `MONGODB_URI` | | Chats, checkpoints, snapshots, traces, prediction ledgers and limit counters. Without it: files under `.data/` and in-memory limits (dev only) |
+| `LLM_PROVIDER` | auto | `groq`, `claude`, `openai`, `openrouter` or `none` (Olostep-only) |
 | `LLM_MODEL`, `LLM_WORKER_MODELS` | per provider | `LLM_WORKER_MODELS` is comma-separated |
 | `LLM_CONTEXT_CHARS` | 13000 Groq / 80000 Claude | |
 | `STRATEGY_COMPETITORS` | `3` | Competitors to research |
 | `STRATEGY_PLANS` | `3` | Ideas that get an implementation plan |
 | `STRATEGY_MAX_CREDITS` | `250` | Hard Olostep cap per strategy run |
-| `STRATEGY_DATA_DIR` | `.data/strategy` | Where snapshots are saved for change tracking |
+| `STRATEGY_FINISH_RESERVE` | `40` | Credits the gathering stages leave for the analysis and plans (at most a quarter of the cap) |
+| `STRATEGY_DATA_DIR` | `.data/strategy` | Where snapshots are saved for change tracking (without `MONGODB_URI`) |
+| `TIMEMACHINE` | on | `0` turns off competitor history, forecasts and the backtest (about 35 credits a run) |
+| `TIMEMACHINE_TIMEOUT_MS` | `90000` | A competitor's archive history is skipped past this |
+| `PREDICTIONS_DIR` | `.data/predictions` | Prediction ledgers (without `MONGODB_URI`) |
 | `COMPANY_MAX_CREDITS` | `100` | Cap per company research run |
 | `COMPANY_EXTRA_PAGES`, `COMPANY_AGENT_STEPS` | `3`, `4` | |
 | `OLOSTEP_MOCK` | off | `1` returns fake Olostep data |
 | `OLOSTEP_TIMEOUT_MS` / `LLM_TIMEOUT_MS` | `90000` / `120000` | Per-request timeouts |
+| `OLOSTEP_CACHE_TTL_MS` / `OLOSTEP_CACHE_MAX` | `86400000` / `2000` | Response cache lifetime and size, per server process |
+| `STREAM_BUDGET_MS` | `280000` | A stream ends itself with a resumable error before the platform's 300 s limit |
+| `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
 | `OLOSTEP_USD_PER_1K_CREDITS` | `0.5` | Used by the cost report |
 | `LLM_JUDGE_MODEL` | last worker model | Eval judge |
 | `EVAL_MAX_CREDITS` | `600` | Credit budget for a whole `npm run eval` |
@@ -123,7 +131,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `LLM_FAILOVER` | on | `off` disables failover to other providers with keys |
 | `LLM_CIRCUIT_MS` | `60000` | How long a failed provider is skipped |
 | `LLM_TRIES` | `6` | Tries per LLM call before it counts as an outage |
-| `VOICE_REDDIT_PER_COMPANY` | `2` | Reddit threads searched per company for complaints (about 15 + n credits each); `0` turns it off |
+| `VOICE_REDDIT_PER_COMPANY` | `2` | Reddit threads per company in the one combined Reddit search (15 credits + 1 per thread); `0` turns it off |
 
 ## Testing
 

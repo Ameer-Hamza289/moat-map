@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { getSession } from '@/lib/auth';
 import { feedback, FEEDBACK_TYPES } from '@/lib/db';
 import { RATING_MAX } from '@/lib/ratings';
+import { admit } from '@/lib/limits';
 
 const Body = z.object({
   type: z.enum(FEEDBACK_TYPES),
@@ -16,7 +17,10 @@ const Body = z.object({
 export async function POST(req: Request) {
   const session = await getSession();
   if (!session) return Response.json({ error: 'Sign in required' }, { status: 401 });
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  // Rate limit and body cap (no credits spent): without it a script could fill the feedback collection.
+  const gate = await admit(req, session.email, { spends: false, maxBytes: 16_000 });
+  if (!gate.ok) return gate.response;
+  const parsed = Body.safeParse(gate.body);
   if (!parsed.success) return Response.json({ error: 'Bad request' }, { status: 400 });
   const { rating, page, ...rest } = parsed.data;
   const createdAt = new Date();

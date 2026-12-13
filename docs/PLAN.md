@@ -36,7 +36,7 @@ Orchestrator  lib/strategy.ts
   6. Critic               code: drops any gap, opportunity or idea without a valid citation; fixes broken citations
   7. Implementation planner  main LLM: for the top 3 ideas, the goal, phases with steps and durations,
                           bottlenecks with solutions, success metrics, and first-week tasks
-  8. Watcher / diff       snapshot per startup in .data/strategy/<host>.json; a re-run tracks the same competitors
+  8. Watcher / diff       snapshot per startup (MongoDB, or .data/strategy/<host>.json); a re-run tracks the same competitors
                           and reports price changes, new launches and new complaint themes
 LLM adapter   lib/llm.ts  one chat() for Groq (default) / Claude / any OpenAI-compatible API; main + worker tiers
 Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
@@ -78,7 +78,7 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
 - **Secondary tabs:** Research a company (with the outreach panel), and Compare two.
 - **Export:** copy or download the brief as Markdown.
 
-## 5. Milestones (one PR into `develop` each, merged when tested)
+## 5. Milestones (one PR each, merged when tested; PRs target `main` since 12 Dec 3:25 PM PKT)
 
 | # | Milestone | Status |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
 
 ## 9a. Backlog
 
-The backlog now lives in [BACKLOG.md](../BACKLOG.md), with a why, effort and credit cost for each item. Done so far: one Reddit search per company (`VOICE_REDDIT_PER_COMPANY`, default 2 threads), which raised verified complaints on plausible.io from 7 to 24.
+The backlog now lives in [BACKLOG.md](../BACKLOG.md), with a why, effort and credit cost for each item. Done so far: Reddit threads in complaint mining (`VOICE_REDDIT_PER_COMPANY`, default 2 per company), which raised verified complaints on plausible.io from 7 to 24. It started as one search per company (~68 credits) and is now one combined search (~23 credits, PR #28).
 
 ## 10. Architecture review checklist
 

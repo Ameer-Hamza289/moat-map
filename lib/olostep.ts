@@ -22,7 +22,24 @@ export const MOCK = process.env.OLOSTEP_MOCK === '1';
 
 // Cache survives across requests in one server process (dev server, one Vercel lambda instance).
 // Saves credits when you re-run the same demo. Swap for Redis/SQLite if you need persistence.
-const cache = new Map<string, unknown>();
+// Bounded: entries expire after OLOSTEP_CACHE_TTL_MS (default 24 h, so a competitor's prices are re-read daily) and
+// the oldest are evicted past OLOSTEP_CACHE_MAX entries, so a long-lived server can't grow without limit.
+const CACHE_TTL_MS = Number(process.env.OLOSTEP_CACHE_TTL_MS ?? 24 * 3600_000);
+const CACHE_MAX = Number(process.env.OLOSTEP_CACHE_MAX ?? 2000);
+const store = new Map<string, { at: number; v: unknown }>();
+const cache = {
+  has(key: string) {
+    const e = store.get(key);
+    if (e && Date.now() - e.at > CACHE_TTL_MS) store.delete(key);
+    return store.has(key);
+  },
+  get: (key: string) => store.get(key)?.v,
+  set(key: string, v: unknown) {
+    store.delete(key);
+    store.set(key, { at: Date.now(), v });
+    while (store.size > CACHE_MAX) store.delete(store.keys().next().value!);
+  },
+};
 // Identical calls already in flight share one request (parallel agents often ask for the same page).
 const inflight = new Map<string, Promise<unknown>>();
 const TIMEOUT_MS = Number(process.env.OLOSTEP_TIMEOUT_MS ?? 90000);

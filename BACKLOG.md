@@ -3,7 +3,7 @@
 Agreed work that is deferred past the current milestone. Each item says why it matters, a rough effort, and the extra Olostep credits it adds.
 
 - **Effort** is focused build time for one person, including tests.
-- **Credits** are extra Olostep credits per strategy run unless marked one-off. A normal run costs about 121 credits today (hard cap 250), plus about 35 with the time machine on. Figures marked *est.* have not been measured yet.
+- **Credits** are extra Olostep credits per strategy run unless marked one-off. A normal run cost 121 credits in the last golden-set eval (hard cap 250). Since then the combined Reddit search (~23) and the time machine (~35, on by default) were added. Figures marked *est.* have not been measured yet.
 
 **Next up:** deploy the app on Vercel so real users can try it. That is a milestone of its own, not a backlog item.
 
@@ -11,6 +11,9 @@ Agreed work that is deferred past the current milestone. Each item says why it m
 
 | Item | Why | Effort | Credits |
 | --- | --- | --- | --- |
+| **Cap pages read per complaint search at the top 5 threads.** Keep `limit` at 5 on every complaint search (including the combined Reddit search, which reads `VOICE_REDDIT_PER_COMPANY` × companies, 8 today) and rank by relevance before scraping. | Each scraped link costs 1 credit and the tail threads rarely yield a quote that passes verification. | 0.5 h | about −5 to −10 per run (*est.*) |
+| **Scrape known review pages directly instead of searching.** Build the G2, Trustpilot and Capterra URLs for each company (for example `g2.com/products/<slug>/reviews`, `trustpilot.com/review/<domain>`), check them once with a 1-credit map or scrape, and read them at 1 credit each instead of a 15-credit search plus 1 per link. Fall back to search only when the page doesn't exist. | The complaint step costs about 60 credits today (two searches with content, plus the combined Reddit search). Direct reads would bring it to about 10. Also fixes the same-name problem below, because the URL is keyed on the company's own domain. | 2 h | about −50 per run (complaint step drops to ~10, *est.*) |
+| **Cache complaints per competitor for 24 hours.** Store the verified complaints per competitor domain (MongoDB, TTL 24 h) and reuse them on any run that day, for any user. | Popular competitors (Calendly, Mixpanel) are researched again and again. A shared complaint cache makes repeat runs for that competitor cost about 0 credits and 0 LLM calls for this step, and lines up with the shared Redis cache in the 100x item below. | 1.5 h | about 0 for the step on a repeat run (*est.*) |
 | **Per-competitor search for G2 and Capterra.** Reddit already has one search per company (`VOICE_REDDIT_PER_COMPANY`); add the same for review sites. | Review sites rank one shared search, so smaller competitors get few or no reviews. The Reddit change raised verified complaints from 7 to 24 on plausible.io. | 1.5 h | about +35 per run |
 | **Weight recent complaints higher.** Read review and post dates (G2, Capterra and Trustpilot show them), store `date` on each complaint, and halve severity after 12 months. Undated complaints keep full weight. | A 2021 complaint about a bug that was fixed should not drive today's ideas. Only partly possible, because many forum pages have no date. | 2 h | 0 (dates come from pages already read) |
 | **Check the complaint is about the right company.** Before keeping a review page, check that its domain or category matches the company (for example, a Trustpilot page for an unrelated "Plausible"). | Same-name companies put false complaints in the brief, which hurts the "every claim is checkable" promise. | 1.5 h | 0 to +5 (*est.*, an extra page read only when unsure) |
@@ -53,3 +56,16 @@ These are the unticked items in [docs/PLAN.md §10](docs/PLAN.md#10-architecture
 | **Handle 100x traffic.** Job queue, Redis cache and dedupe shared across workers, Postgres for snapshots and traces. | One process with an in-memory cache does not scale past a demo. A shared cache also lowers credits per run. | 1 to 2 days | 0 (saves credits on repeat competitors) |
 | **Deploy new agent versions safely.** Version prompts, models and schemas on every trace; gate releases on `npm run eval`; roll out by flag. | Lets us change prompts without breaking diffs against old snapshots. | 4 h | about 480 one-off per release gate (one eval run) |
 | **Monitor production failures.** Ship spans to OpenTelemetry, alert on error, budget and critic-drop rates, nightly eval canary. | Traces exist but nobody is told when runs fail. | 4 h | about 480 per nightly canary |
+
+## Audit follow-ups (12 Dec re-audit)
+
+Found in the re-audit but too big, or too much a product call, to fix in the same PR. The safe fixes went in with that PR: the tool loop's per-turn credit reservation, the bounded Olostep cache, the feedback rate limit, the sign-in IP header, and the prediction ledger moved to MongoDB.
+
+| Item | Why | Effort | Credits |
+| --- | --- | --- | --- |
+| **Re-run the golden-set eval before submission.** `npm run eval` on the current code. | The committed results (12 Dec, 10:45 UTC) predate the combined Reddit search, the time machine and the finish reserve, so the published credits and latency describe an older pipeline. | 10 min plus run time | about 600 one-off |
+| **Make `seed:admin` and the admin sign-in agree.** The script writes a scrypt hash to `users`, but `/api/auth/admin` compares against `ADMIN_PASSWORD` in the env and never reads it. Either verify the stored hash (`lib/password.ts` already has `verifyPassword`) or delete the script and `lib/password.ts`. | Two sources of truth for the admin password; rotating one silently does nothing. | 0.5 h | 0 |
+| **Revocable sessions.** Sessions are stateless HMAC cookies valid for 7 days. Signing out clears the cookie but a copied token stays valid, and admin sessions skip the blocked-user check. Add a session id checked against MongoDB (or a per-user `sessionVersion`), and shorten the admin session to about 12 h. | Lets an admin kill a leaked session; today the only lever is rotating `AUTH_SECRET`, which signs everyone out. | 1.5 h | 0 |
+| **Rate-limit and cap chat autosave.** `PUT /api/chats/:id` accepts up to 8 MB per save with no rate limit and no per-user chat count. | A script could fill the database. Needs a limit that doesn't break autosave (for example 30 saves a minute and 500 chats per user). | 1 h | 0 |
+| **Remove unused exports.** `EXAMPLE_*` in `lib/config.ts` are no longer read by the UI. `crawlSite`, `retrieveContent` and `creditsInfo` in `lib/olostep.ts` are kit helpers no agent calls. | Dead code a reader has to reason about. | 0.25 h | 0 |
+| **Refresh `app/README.md`.** It says the UI is plain CSS with no UI kit, but the app uses Tailwind 4 and shadcn components. | Docs that disagree with the code cost reviewers' trust. Owned by the UI side. | 0.25 h | 0 |

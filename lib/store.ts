@@ -1,16 +1,18 @@
-// Where the strategy agent keeps its run checkpoints, site snapshots and run traces:
+// Where the strategy agent keeps its run checkpoints, site snapshots, run traces and prediction ledgers:
 // MongoDB when MONGODB_URI is set, otherwise JSON files under .data/ (tests, or running without a database).
 import { promises as fs } from 'fs';
 import path from 'path';
 import { db } from './db';
 
-export type Kind = 'checkpoints' | 'snapshots' | 'runs';
-const KEEP_DAYS = 30; // checkpoints and traces are for resume and debugging; snapshots are kept for good
+export type Kind = 'checkpoints' | 'snapshots' | 'runs' | 'predictions';
+const KEEP_DAYS = 30; // checkpoints and traces are for resume and debugging; snapshots and prediction ledgers are kept for good
 
 const useDb = () => !!process.env.MONGODB_URI;
 const safe = (id: string) => id.replace(/[^\w.-]/g, '');
 const fileOf = (kind: Kind, id: string) =>
-  kind === 'snapshots'
+  kind === 'predictions'
+    ? path.join(process.env.PREDICTIONS_DIR ?? path.join(process.cwd(), '.data', 'predictions'), `${safe(id)}.json`)
+    : kind === 'snapshots'
     ? path.join(process.env.STRATEGY_DATA_DIR ?? path.join(process.cwd(), '.data', 'strategy'), `${safe(id)}.json`)
     : path.join(process.env.RUNS_DIR ?? path.join(process.cwd(), '.data', 'runs'), `${safe(id)}${kind === 'checkpoints' ? '.checkpoint' : ''}.json`);
 

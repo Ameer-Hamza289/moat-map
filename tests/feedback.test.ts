@@ -8,11 +8,13 @@ vi.mock('@/lib/auth', () => ({ getSession: async () => session.value }));
 vi.mock('@/lib/db', async (orig) => ({ ...(await orig<typeof import('@/lib/db')>()), feedback: async () => ({ insertOne }) }));
 
 const { POST } = await import('@/app/api/feedback/route');
+const { setCounterStore, MemoryStore } = await import('@/lib/limits');
 const post = (body: unknown) =>
   POST(new Request('http://x/api/feedback', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
 
 describe('POST /api/feedback', () => {
-  beforeEach(() => { session.value = { email: 'a@b.co' }; insertOne.mockReset(); });
+  // A fresh counter store per test: the route is rate limited (8 requests a minute per user).
+  beforeEach(() => { session.value = { email: 'a@b.co' }; insertOne.mockReset(); setCounterStore(new MemoryStore()); });
 
   it('rejects signed-out users', async () => {
     session.value = null;
@@ -58,5 +60,18 @@ describe('POST /api/feedback', () => {
   it('keeps a rated message with text open for a reply', async () => {
     await post({ type: 'bug', message: 'slow', rating: 2 });
     expect(insertOne.mock.calls[0][0]).not.toHaveProperty('resolvedAt');
+  });
+});
+
+describe('POST /api/feedback rate limit', () => {
+  it('answers 429 past the per-minute limit, so a script cannot fill the collection', async () => {
+    session.value = { email: 'spam@b.co' };
+    insertOne.mockReset();
+    setCounterStore(new MemoryStore());
+    const codes: number[] = [];
+    for (let i = 0; i < 10; i++) codes.push((await post({ type: 'bug', message: `hi ${i}` })).status);
+    expect(codes.slice(0, 8).every((c) => c === 200)).toBe(true);
+    expect(codes.slice(8)).toEqual([429, 429]);
+    expect(insertOne).toHaveBeenCalledTimes(8);
   });
 });

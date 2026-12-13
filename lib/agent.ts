@@ -1,6 +1,6 @@
 // The agent loop: any LLM from lib/llm.ts (Groq, Claude, OpenAI-compatible) + Olostep tools. Yields events the UI streams.
 import { getLLM, providerLabel, type ChatMessage, type LLM } from './llm';
-import { TOOLS, runTool } from './tools';
+import { TOOLS, runTool, estimateToolCredits } from './tools';
 import { SYSTEM_PROMPT, MAX_STEPS, MAX_CREDITS } from './config';
 
 export type AgentEvent =
@@ -68,10 +68,19 @@ export async function* runAgent(goal: string, opts: AgentOptions = {}): AsyncGen
 
     for (const t of res.toolCalls) yield { type: 'tool_call', id: t.id, name: t.name, input: t.input };
 
+    // Reserve each call's worst-case cost before any is sent: a turn with several parallel searches could
+    // otherwise overshoot the cap (and the user's daily quota) by up to ~25 credits per extra call.
+    let planned = credits;
+    const admitted = new Set(res.toolCalls.filter((t) => {
+      const est = estimateToolCredits(t.name, t.input ?? {});
+      if (planned + est > maxCredits) return false;
+      planned += est;
+      return true;
+    }));
     // Run parallel tool calls concurrently; return all results together.
     const results = await Promise.all(
       res.toolCalls.map(async (t) => {
-        if (credits >= maxCredits) {
+        if (!admitted.has(t)) {
           return { t, ok: false, summary: 'Credit budget reached', content: `Credit budget of ${maxCredits} reached. Do not call more tools; write the final answer now.`, credits: 0 };
         }
         try {
