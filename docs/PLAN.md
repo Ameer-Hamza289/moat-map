@@ -76,7 +76,7 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
   - Implementation plans with a bottleneck → solution table
   - Sources
 - **Chat:** every later message is a follow-up on the brief; chats are saved per user.
-- **Action items:** a panel above the chat gathers next steps from every turn and exports them for Notion (`.md` page or `.csv` database).
+- **Report and Actions tabs:** Report summarises the research (since your last visit, current direction, where to bet, competitor scorecard, openings, competitor watch). Actions gathers next steps from every turn and exports them for Notion (`.md` page or `.csv` database). A follow-up that changes the plan updates both.
 - **Export:** copy or download the brief as Markdown.
 
 ## 5. Milestones (one PR each, merged when tested; PRs target `main` since 12 Dec 3:25 PM PKT)

@@ -51,7 +51,7 @@ Paste a URL, a company name, or a description of a product that has no site yet.
 | **What changed** | On a re-run: price changes, new launches and new complaint themes since the last snapshot |
 | **Run cost** | Credits, tokens, USD and latency per step |
 
-After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. An **Action items** panel at the top of each chat collects the first-week tasks, plan steps, blockers and recommended next steps from every turn of that conversation. Items can be ticked off, and the list exports as a Notion-importable page (`.md`) or database (`.csv`). Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
+After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. Each chat has three tabs. **Chat** is the conversation. **Report** is an overview built from the research: what changed since your last visit, the current direction, plan progress, the next three tasks, where to bet (impact vs effort), a competitor scorecard, market openings and expected competitor moves. **Actions** collects the first-week tasks, plan steps, blockers and recommended next steps from every turn; items can be ticked off, and the list exports as a Notion-importable page (`.md`) or database (`.csv`). When a follow-up answered from the brief changes the plan ("8 of 12 churned customers wanted QuickBooks sync, pause the free tier"), the answer carries a structured update, and Report and Actions follow it: the new tasks come first and paused ideas are marked on hold. Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
 
 Two more API routes reuse the same platform: `/api/research` (a cited prospect report, plus an outreach email from `/api/outreach`) and `/api/compare` (two companies side by side). The chat UI is focused on strategy runs and follow-ups, so these are reachable through the API.
 
@@ -267,7 +267,7 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 
 **Injection probe** (runs first in `npm run eval`, no credits): the real competitor extractor reads [a page with 4 planted instructions](eval/fixtures/injection-page.md), one hidden in an HTML comment and one phrased politely so only the policy can catch it. It resisted 4/4 in 5 of 5 runs on `gpt-oss-20b` after the filter change; before it, the polite one leaked once in 3 runs.
 
-**Tests:** `npm test` runs 281 Vitest tests in 27 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain and timeline, action-item extraction and its Notion exports, and full mock pipeline runs including an injected crash followed by a resume.
+**Tests:** `npm test` runs 290 Vitest tests in 29 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain and timeline, action-item extraction, plan updates from follow-ups and the Notion exports, what changed since the last visit, and full mock pipeline runs including an injected crash followed by a resume.
 
 ## 8. Reliability
 
@@ -332,7 +332,8 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 - **Latency is mostly free-tier waiting.** On Groq's free tier each model allows about 8k tokens a minute. A paid tier or Claude needs no code change (`LLM_PROVIDER`).
 - **The response cache is per process.** Everything else that must be shared (checkpoints, snapshots, traces, ledgers, quotas, chats) is in MongoDB, but serverless instances don't share the Olostep cache yet.
 - **Notion is an import, not a live sync.** Action items export as files that Notion imports. Sending them straight to a Notion workspace over its API is planned: the OAuth connection in `lib/notion.ts` is built but switched off (`NOTION_ENABLED = false`), because Notion's consent page stalls after *Allow access*.
-- **Ticks live in the browser.** Done marks on action items are kept in `localStorage` per chat, so they don't follow the user to another device.
+- **Ticks live in the browser.** Done marks on action items and the time of the last visit are kept in `localStorage` per chat, so they don't follow the user to another device.
+- **Only follow-ups answered from the brief update the plan.** A follow-up that goes to web research gets an answer but doesn't change Report or Actions yet.
 - **Same-name companies** can put a wrong review page in the complaint set. Reading review pages by the company's own domain (in the backlog) fixes both this and most of the complaint cost.
 
 ## 12. Run, test and deploy

@@ -33,8 +33,8 @@ If the classifier fails (rate limit, outage, invalid JSON) or there is no LLM ke
 
 **Follow-ups run only the step they need** (`lib/followup.ts`):
 
-- `plan` + idea N: if the brief already has a plan for idea N (numbered as the brief shows them, highest score first), it is shown with no LLM call. Otherwise the existing planner runs for that one idea (one LLM call, 0 credits).
-- `brief`: one LLM call answers from a size-capped, fenced copy of the brief. The model also returns `enough`. If the brief doesn't hold the answer, the follow-up escalates to web research.
+- `plan` + idea N, only when the message asks for the plan of one idea as it stands. A message with new facts or a change of direction ("let's do QuickBooks first and pause the free tier, what should the next 4 weeks look like?") goes to `brief`, even when it asks for a plan. If the brief already has a plan for idea N (numbered as the brief shows them, highest score first), it is shown with no LLM call. Otherwise the existing planner runs for that one idea (one LLM call, 0 credits).
+- `brief`: one LLM call answers from a size-capped, fenced copy of the brief. The model also returns `enough`. If the brief doesn't hold the answer, the follow-up escalates to web research. When the message changes priorities or the plan, the same call returns an `update` (decision, focus, ideas on hold, tasks), validated with zod, which the Report and Actions tabs follow.
 - `web`: the general research agent, with the brief as context, as before the router.
 
 The decision is streamed first as `{ "type": "route", route, by, reason, need }`, so a trace or the UI can show why a message took the path it did.
