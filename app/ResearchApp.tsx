@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { ArrowUpIcon, ListOrderedIcon, MessageSquareWarningIcon, SquareIcon, UsersIcon } from 'lucide-react';
+import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import ActionItems from './analyze/ActionItems';
@@ -356,50 +356,23 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
         className="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-4 pb-1 text-[16px] leading-7 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       />
       <div className="flex items-center justify-end gap-3 pr-2.5 pb-2.5 pl-5">
-        {!q.trim() && !running && !turns.length && ( // why Send is greyed out
-          <span id="send-hint" className={`mr-auto text-xs ${muted}`}>Press Enter to start · Shift + Enter for a new line</span>
-        )}
         {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
         {running ? (
           <button type="button" onClick={() => abortRef.current?.abort()} aria-label="Stop" title="Stop" className={roundBtn}><SquareIcon className="size-3.5 fill-current" /></button>
         ) : (
-          <button type="submit" disabled={!q.trim()} aria-label="Send" aria-describedby={!q.trim() && !turns.length ? 'send-hint' : undefined} title={q.trim() ? 'Send' : 'Type a message first'} className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
+          <button type="submit" disabled={!q.trim()} aria-label="Send" title={q.trim() ? 'Send' : 'Type a message first'} className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
         )}
       </div>
     </form>
   );
 
   if (!turns.length) return (
-    <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-7">
+    <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
       <div className="text-center">
-        <p className="text-xs font-semibold tracking-[0.14em] text-[#1D9BF0] uppercase">Competitive strategy analysis</p>
-        <h1 className={`${display} mt-3 text-[34px] leading-tight font-bold sm:text-[40px]`}>See where your business can win</h1>
-        <p className={`mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed ${muted}`}>Enter your website or a short description of what you sell and who buys it. You get a cited brief on your competitors, what their customers complain about, and a ranked plan of what to do next.</p>
+        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>See where your business can win</h1>
+        <p className={`mt-2.5 ${muted}`}>Enter your website or describe your business.</p>
       </div>
-      <div>
-        {composer}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[13px]">
-          <span className={muted}>Try:</span>
-          {['cal.com', 'A design agency for UI, game art, posters and logos'].map((ex) => (
-            <button key={ex} type="button" onClick={() => { setQ(ex); qRef.current?.focus(); }}
-              className={`rounded-full border ${rule} bg-white px-3 py-1 text-[#0A1F33]/75 hover:border-[#1D9BF0]/40 hover:text-[#0A1F33] ${focus}`}>{ex}</button>
-          ))}
-        </div>
-      </div>
-      <ul className={`grid gap-px overflow-hidden rounded-xl border ${rule} bg-[#0B3A5E]/10 sm:grid-cols-3`}>
-        {([
-          [UsersIcon, 'Competitors', 'The closest rivals in your market: positioning, pricing, strengths and weaknesses.'],
-          [MessageSquareWarningIcon, 'Customer pain', 'Complaints from reviews and forums, each linked to its source.'],
-          [ListOrderedIcon, 'Ranked plan', 'Gaps and ideas scored by impact and effort, with step-by-step plans.'],
-        ] as const).map(([Icon, title, body]) => (
-          <li key={title} className="bg-white/70 p-4">
-            <Icon aria-hidden className="size-4 text-[#1D9BF0]" />
-            <p className="mt-2 text-sm font-semibold text-[#0A1F33]">{title}</p>
-            <p className={`mt-1 text-[13px] leading-snug ${muted}`}>{body}</p>
-          </li>
-        ))}
-      </ul>
-      <p className={`text-center text-xs ${muted}`}>Takes 2–4 minutes and about 120 credits. If a step fails, the run resumes where it stopped.</p>
+      {composer}
     </section>
   );
 
