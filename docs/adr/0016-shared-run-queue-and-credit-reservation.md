@@ -1,4 +1,4 @@
-# ADR 0016: Shared run queue, strict one run per user, credits reserved up front
+# ADR 0016: Shared run queue on MongoDB (not BullMQ), strict one run per user, credits reserved up front
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
@@ -23,7 +23,12 @@ We asked what happens when 100 people press Analyze at the same moment. Three an
 
 ## Alternatives considered
 
-- **A job queue with a worker** (Vercel Queues, QStash, a cron worker) and a polling UI. This is the right shape at scale, and it removes the 5-minute limit. But it is a bigger change to the UI and to the deployment than a hackathon allows. The ticket protocol moves to it without changes on the client.
+- **BullMQ on Redis** (for example Upstash) with a separate worker. This is the standard Node job queue, and it is the upgrade path at real scale: retries, priorities and a dashboard come built in, and runs aren't bound by a request's 5-minute limit. We didn't choose it for now because:
+  - it needs a worker process that is always running, which Vercel functions can't host, so it would need another server or a cron worker;
+  - it adds Redis as a second datastore;
+  - the UI would change from a live stream to "submit a job, then poll for the result".
+  For 3 runs at a time and a line of 20, a few MongoDB documents do the same job with nothing new to run. **Switch when** `LIMIT_MAX_RUNNING` needs to grow well past a handful (a paid LLM tier), runs need to outlive the 5-minute limit, or the queue needs retries and priorities.
+- **Other hosted queues** (Vercel Queues, QStash). They have the same push-to-a-worker shape and the same UI change as BullMQ.
 - **Waiting the whole time inside one request.** This is simpler, but the wait eats the run's 5-minute budget.
 - **Reserve when the run is admitted, not when it gets a slot.** Twenty people waiting would hold 20 × 250 credits and starve the global cap, so the reservation happens when the run really starts.
 

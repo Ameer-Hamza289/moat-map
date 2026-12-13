@@ -224,7 +224,7 @@ Each decision has a record with context, the options considered and the conseque
 | [0013](docs/adr/0013-competitor-time-machine-and-backtested-forecasts.md) | Competitor time machine with point-in-time backtests and a hash-chained ledger | Forecasts are scored against what actually happened, and can't be edited after the fact |
 | [0014](docs/adr/0014-input-router-before-the-pipeline.md) | Input router: free rules, then one small-model call | "hi" costs 0 credits instead of a 120+ credit run |
 | [0015](docs/adr/0015-abuse-limits-and-credit-quotas.md) | Body cap, rate limit, one run per user, per-user and global daily quotas, fail closed | A public demo can't drain the account |
-| [0016](docs/adr/0016-shared-run-queue-and-credit-reservation.md) | Shared run queue (3 slots, max 20 waiting), strict one run per user, credits reserved up front then settled | 100 people at once get a place in line, not a crash or an overspent cap |
+| [0016](docs/adr/0016-shared-run-queue-and-credit-reservation.md) | Shared run queue on MongoDB, not BullMQ or Redis (3 slots, max 20 waiting), strict one run per user, credits reserved up front then settled | 100 people at once get a place in line, not a crash or an overspent cap |
 
 The full architecture write-up, with C4 levels and the cost model, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -403,7 +403,7 @@ lib/              agents and platform (Olostep, LLM, ledger, ...)   → lib/READ
   voice.ts          complaint verification and the pain matrix
   timemachine.ts    archive history, forecasts, backtest, hash chain
 docs/ARCHITECTURE.md  C4 diagrams, contracts, cost model, reliability
-docs/adr/         15 decision records
+docs/adr/         16 decision records
 docs/PLAN.md      plan, demo script, architecture checklist (§10)
 eval/             golden set, routing set, injection fixture, results
 tests/            Vitest suite

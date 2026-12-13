@@ -304,7 +304,7 @@ How the eval is set up:
 | [0013](adr/0013-competitor-time-machine-and-backtested-forecasts.md) | Competitor time machine: Wayback history read through Olostep, forecasts, point-in-time backtest, hash-chained ledger |
 | [0014](adr/0014-input-router-before-the-pipeline.md) | An input router (free rules, then one small-model call) sends each message to the pipeline, a description run, a brief-only follow-up, or a zero-credit reply |
 | [0015](adr/0015-abuse-limits-and-credit-quotas.md) | Abuse limits: body cap, per-user rate limit, one run at a time, per-user and global daily credit quotas, stop spending when the client leaves |
-| [0016](adr/0016-shared-run-queue-and-credit-reservation.md) | Shared run queue (3 slots, max 20 waiting, position and ETA), strict one run per user, credits reserved up front and settled to actual spend |
+| [0016](adr/0016-shared-run-queue-and-credit-reservation.md) | Shared run queue on MongoDB, not BullMQ or Redis (3 slots, max 20 waiting, position and ETA), strict one run per user, credits reserved up front and settled to actual spend |
 
 ## 11. Known limits and next steps
 
