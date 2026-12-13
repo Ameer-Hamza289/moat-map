@@ -10,11 +10,11 @@ type Page = {
 
 const PAGES: Page[] = [
   { url: 'reddit.com/r/SaaS', side: 'l', x: '3%', y: 40, tilt: 14, delay: 0, hit: 2, kind: 'complaint', tag: 'slow support', lines: [82, 64, 90, 55] },
-  { url: 'rival-b.com/pricing', side: 'l', x: '7%', y: 230, tilt: 10, delay: 2.1, hit: 1, kind: 'price', tag: '$12 → $15 / seat', lines: [70, 88, 60, 76] },
+  { url: 'competitor-b.com/pricing', side: 'l', x: '7%', y: 230, tilt: 10, delay: 2.1, hit: 1, kind: 'price', tag: '$12 → $15 / seat', lines: [70, 88, 60, 76] },
   { url: 'g2.com/reviews', side: 'l', x: '2%', y: 420, tilt: 16, delay: 4.2, hit: 3, kind: 'complaint', tag: 'no calendar sync', lines: [66, 84, 72, 92] },
   { url: 'news.ycombinator.com', side: 'r', x: '3%', y: 70, tilt: -14, delay: 1.0, hit: 1, kind: 'launch', tag: 'AI notes shipped', lines: [88, 74, 58, 80] },
   { url: 'trustpilot.com/review', side: 'r', x: '7%', y: 260, tilt: -10, delay: 3.1, hit: 2, kind: 'complaint', tag: 'seat price jumps', lines: [60, 82, 94, 68] },
-  { url: 'rival-a.com/changelog', side: 'r', x: '2%', y: 450, tilt: -16, delay: 5.2, hit: 0, kind: 'launch', tag: 'new team plan', lines: [92, 70, 64, 86] },
+  { url: 'competitor-a.com/changelog', side: 'r', x: '2%', y: 450, tilt: -16, delay: 5.2, hit: 0, kind: 'launch', tag: 'new team plan', lines: [92, 70, 64, 86] },
 ];
 
 const CYCLE = 6;

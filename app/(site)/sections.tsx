@@ -35,7 +35,7 @@ export function Chip({ n, active = false }: { n: number; active?: boolean }) {
 
 const pop = { initial: { opacity: 0, y: 6, scale: 0.96 }, animate: { opacity: 1, y: 0, scale: 1 }, transition: { duration: 0.35, ease: EASE } };
 
-const BRIEF = 'Rival B’s customers say support replies take “a few days” and several are switching to tools with live chat.';
+const BRIEF = 'Competitor B’s customers say support replies take “a few days” and several are switching to tools with live chat.';
 
 /* ───────────── Before / after: the mess becomes the brief, as you scroll ───────────── */
 
@@ -44,7 +44,7 @@ const SCRAPS = [
   { t: '“support takes days”', note: 'copied from G2, link lost', x: 4, y: 6, r: -3, size: 'text-lg', font: 'display' },
   { t: '$12/seat?? or $15', note: 'out of date', x: -4, y: 14, r: 2, size: 'text-base', font: 'mono' },
   { t: 'reddit.com/r/SaaS/comments/8f…', note: null, x: 10, y: 34, r: -1, size: 'text-sm', font: 'mono' },
-  { t: 'rival B launched something?', note: 'which source?', x: -6, y: 46, r: 3, size: 'text-base', font: 'body' },
+  { t: 'competitor B launched something?', note: 'which source?', x: -6, y: 46, r: 3, size: 'text-base', font: 'body' },
   { t: 'TODO: check their pricing again', note: null, x: 2, y: 62, r: -2, size: 'text-sm', font: 'mono' },
   { t: 'spreadsheet_v3_final.xlsx', note: null, x: -2, y: 74, r: 1, size: 'text-sm', font: 'mono' },
   { t: 'people want live chat (?)', note: 'no source', x: 12, y: 88, r: -2, size: 'text-base', font: 'body' },
@@ -111,7 +111,7 @@ export function BeforeAfter() {
 
       {/* With one run: the brief, set as type */}
       <div ref={briefRef}>
-        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With one run · cited brief for cal.com</p>
+        <p className={`${mono} flex items-center gap-2 text-xs text-[#0B6DB7]`}><span className="size-1.5 rounded-full bg-[#1D9BF0]" />With MoatMap · growth brief for cal.com</p>
         <Appear p={q} at={0} className="mt-6">
           <p className={`${display} text-2xl leading-snug font-semibold sm:text-[1.7rem]`}>
             {words.map((w, i) => (
@@ -128,9 +128,9 @@ export function BeforeAfter() {
           ))}
         </dl>
         <Appear p={q} at={0.65} className={`${mono} mt-4 space-y-1 text-[11px] text-[#0A1F33]/50`}>
-          <p><span className="text-[#0B6DB7]">[5]</span> forum thread · rival-b support complaints</p>
+          <p><span className="text-[#0B6DB7]">[5]</span> forum thread · competitor-b support complaints</p>
           <p><span className="text-[#0B6DB7]">[6]</span> review page · live chat alternatives</p>
-          <p className="pt-1 text-[#0A1F33]/40">3 rivals · 14 sources · 118 credits · 2m 41s</p>
+          <p className="pt-1 text-[#0A1F33]/40">3 competitors · 14 sources · 118 credits · 2m 41s</p>
         </Appear>
       </div>
     </div>
@@ -143,10 +143,10 @@ export function BeforeAfter() {
 const LOG = [
   ['Map site', 'cal.com', '12 pages', '0.8s'],
   ['Read pages', 'cal.com/pricing', 'pricing read', '1.1s'],
-  ['Ask', '“closest competitors to cal.com”', '3 rivals', '4.2s'],
-  ['Read pages', 'rival-b.com/pricing', '$15/seat', '1.3s'],
-  ['Search the web', 'rival-b support slow · reddit', '9 threads', '2.0s'],
-  ['Search the web', 'rival-b reviews · g2', '14 reviews', '1.8s'],
+  ['Ask', '“closest competitors to cal.com”', '3 competitors', '4.2s'],
+  ['Read pages', 'competitor-b.com/pricing', '$15/seat', '1.3s'],
+  ['Search the web', 'competitor-b support slow · reddit', '9 threads', '2.0s'],
+  ['Search the web', 'competitor-b reviews · g2', '14 reviews', '1.8s'],
   ['Read pages', 'news.ycombinator.com/item?id=…', 'launch found', '0.9s'],
 ] as const;
 
@@ -240,9 +240,9 @@ export function Stagger({ children, className, gap = 0.08 }: { children: ReactNo
 /* ───────────── Sources: the check step drops an uncited claim ───────────── */
 
 const SOURCES = [
-  { n: 5, text: 'forum thread · rival-b support complaints', url: 'reddit.com/r/SaaS/comments/…/rival_b_support', who: 'u/ops_lead · 41 points',
-    before: 'Opened a ticket with Rival B on Monday. Replies take ', quote: '“a few days”', after: ', every single time. Thinking of leaving.' },
-  { n: 6, text: 'review page · live chat alternatives', url: 'g2.com/products/rival-b/reviews', who: 'Verified user · 2 of 5 stars',
+  { n: 5, text: 'forum thread · competitor-b support complaints', url: 'reddit.com/r/SaaS/comments/…/competitor_b_support', who: 'u/ops_lead · 41 points',
+    before: 'Opened a ticket with Competitor B on Monday. Replies take ', quote: '“a few days”', after: ', every single time. Thinking of leaving.' },
+  { n: 6, text: 'review page · live chat alternatives', url: 'g2.com/products/competitor-b/reviews', who: 'Verified user · 2 of 5 stars',
     before: 'Good product, slow support. ', quote: 'We switched to a tool with live chat', after: ' last month and get answers in minutes.' },
 ] as const;
 
@@ -293,7 +293,7 @@ export function SourcesDemo() {
       <div className={`${card} p-6 shadow-sm`}>
         <p className={`${mono} mb-4 text-[11px] uppercase tracking-wider text-[#0A1F33]/45`}>The brief</p>
         <motion.p className="leading-relaxed" initial={{ opacity: 0 }} animate={{ opacity: step >= 1 ? 1 : 0 }} transition={{ duration: 0.4 }}>
-          Customers of Rival B say replies take “a few days”{chip(5)} and several are switching to tools with live chat{chip(6)}.
+          Customers of Competitor B say replies take “a few days”{chip(5)} and several are switching to tools with live chat{chip(6)}.
         </motion.p>
         <motion.div className="relative mt-2 inline-flex items-center gap-2" initial={{ opacity: 0 }} animate={{ opacity: step >= 2 ? 1 : 0 }} transition={{ duration: 0.4 }}>
           <span className={`relative leading-relaxed transition-colors duration-500 ${step >= 3 ? 'text-[#0A1F33]/35' : ''}`}>
