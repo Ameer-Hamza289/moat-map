@@ -5,7 +5,7 @@ Agreed work that is deferred past the current milestone. Each item says why it m
 - **Effort** is focused build time for one person, including tests.
 - **Credits** are extra Olostep credits per strategy run unless marked one-off. A normal run cost 121 credits in the last golden-set eval (hard cap 250). Since then the combined Reddit search (~23) and the time machine (~35, on by default) were added. Figures marked *est.* have not been measured yet.
 
-**Next up:** deploy the app on Vercel so real users can try it. That is a milestone of its own, not a backlog item.
+The app is deployed on Vercel at [moat-map.vercel.app](https://moat-map.vercel.app).
 
 ## Customer complaints (voice of the customer)
 
@@ -68,4 +68,3 @@ Found in the re-audit but too big, or too much a product call, to fix in the sam
 | **Revocable sessions.** Sessions are stateless HMAC cookies valid for 7 days. Signing out clears the cookie but a copied token stays valid, and admin sessions skip the blocked-user check. Add a session id checked against MongoDB (or a per-user `sessionVersion`), and shorten the admin session to about 12 h. | Lets an admin kill a leaked session; today the only lever is rotating `AUTH_SECRET`, which signs everyone out. | 1.5 h | 0 |
 | **Rate-limit and cap chat autosave.** `PUT /api/chats/:id` accepts up to 8 MB per save with no rate limit and no per-user chat count. | A script could fill the database. Needs a limit that doesn't break autosave (for example 30 saves a minute and 500 chats per user). | 1 h | 0 |
 | **Remove unused exports.** `EXAMPLE_*` in `lib/config.ts` are no longer read by the UI. `crawlSite`, `retrieveContent` and `creditsInfo` in `lib/olostep.ts` are kit helpers no agent calls. | Dead code a reader has to reason about. | 0.25 h | 0 |
-| **Refresh `app/README.md`.** It says the UI is plain CSS with no UI kit, but the app uses Tailwind 4 and shadcn components. | Docs that disagree with the code cost reviewers' trust. Owned by the UI side. | 0.25 h | 0 |
