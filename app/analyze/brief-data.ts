@@ -82,3 +82,8 @@ export function timelinePeriods(events: Ev[]): Period[] {
     .map((g) => ({ ...g, changes: g.changes.sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)) }))
     .sort((a, b) => b.at.localeCompare(a.at));
 }
+
+export type Quadrant = 'quick' | 'bet' | 'extra' | 'skip';
+/** Where an idea sits on impact (1-5) vs effort (1-5, 5 = hardest): 3+ impact is high, 1-2 effort is low. */
+export const quadrantOf = (i: Pick<Idea, 'impact' | 'effort'>): Quadrant =>
+  i.impact >= 3 ? (i.effort <= 2 ? 'quick' : 'bet') : (i.effort <= 2 ? 'extra' : 'skip');

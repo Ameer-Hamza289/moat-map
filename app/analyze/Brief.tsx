@@ -419,7 +419,7 @@ function Index({ sections }: { sections: { id: string; label: string }[] }) {
     return () => { io.disconnect(); removeEventListener('scroll', onScroll); };
   }, [sections]);
   return (
-    <nav aria-label="Brief sections" className="sticky top-6 hidden lg:block">
+    <nav aria-label="Brief sections" className="sticky top-16 hidden lg:block">
       <ul className={`${mono} space-y-1 border-l ${rule} text-xs`}>
         {sections.map((s) => (
           <li key={s.id}>

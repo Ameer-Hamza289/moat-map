@@ -5,10 +5,12 @@ import { ArrowUpIcon, SquareIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import ActionItems from './analyze/ActionItems';
+import Overview from './analyze/Overview';
+import type { StrategyFinal } from '@/lib/strategy';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
 import { connectNotion, NOTION_ENABLED } from './analyze/notion-client';
-import { briefOf, buildFollowUpGoal, httpError, subjectOf, type Turn, type TurnKind } from './analyze/chat';
+import { briefOf, buildFollowUpGoal, httpError, latestReport, sinceLastVisit, subjectOf, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
@@ -55,6 +57,15 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   const [copied, setCopied] = useState(false);
 
   const running = turns.some((t) => t.running);
+  const [view, setView] = useState<'chat' | 'report' | 'actions'>('chat');
+  const [lastSeen, setLastSeen] = useState<number | null>(null); // previous visit to this chat, from this browser
+
+  // Remember this visit; show what changed since the one before it.
+  useEffect(() => {
+    if (!chatId) return;
+    const key = `moatmap:seen:${chatId}`;
+    try { const v = Number(localStorage.getItem(key)); if (v) setLastSeen(v); localStorage.setItem(key, String(Date.now())); } catch { /* storage blocked */ }
+  }, [chatId]);
   const patch = (id: string, fn: (t: Turn) => Turn) => setTurns((ts) => ts.map((t) => (t.id === id ? fn(t) : t)));
 
   // Arrived from the landing page with ?startup=… : start the analysis once.
@@ -367,12 +378,29 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     </section>
   );
 
+  const report = latestReport(turns);
+  const since = sinceLastVisit(turns, lastSeen);
   return (
     // Full-height column: the message box sits at the bottom of the screen from the first message on, like Claude.
     <section className="mx-auto flex min-h-[calc(100dvh-6.5rem)] w-full max-w-[820px] flex-col">
       <h1 className="sr-only">Analysis of {subjectOf(turns)}</h1>
-      <div className="flex-1 pt-6 pb-10">
-        <ActionItems turns={turns} subject={subjectOf(turns)} chatId={idRef.current} />
+      <nav role="tablist" aria-label="Chat views" className={`sticky top-0 z-30 flex gap-1 border-b ${rule} bg-[#F3F9FE]/90 pt-3 backdrop-blur`}>
+        {(['chat', 'report', 'actions'] as const).map((v) => (
+          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => { setView(v); window.scrollTo(0, 0); }}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold capitalize ${view === v ? 'border-[#1D9BF0] text-[#0A1F33]' : `border-transparent ${muted} hover:text-[#0A1F33]`} ${focus}`}>
+            {v}{v === 'report' && since && since.changes.length + since.events.length > 0 && <span aria-label="new" className="ml-1.5 inline-block size-1.5 rounded-full bg-[#1D9BF0] align-middle" />}
+          </button>
+        ))}
+      </nav>
+      {view === 'report' && (
+        <div className="flex-1 pt-6 pb-10">
+          {report ? <Overview turns={turns} final={report.final as StrategyFinal} since={since} chatId={idRef.current}
+            onActions={() => { setView('actions'); window.scrollTo(0, 0); }} onChat={() => { setView('chat'); window.scrollTo(0, 0); }} />
+            : <p className={muted}>The report appears here when the analysis finishes.</p>}
+        </div>
+      )}
+      {view === 'actions' && <div className="flex-1 pt-6 pb-10"><ActionItems turns={turns} subject={subjectOf(turns)} chatId={idRef.current} /></div>}
+      <div className={`flex-1 pt-6 pb-10 ${view === 'chat' ? '' : 'hidden'}`}>
         <Thread
           turns={turns} hasLlm={hasLlm}
           onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
@@ -381,7 +409,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
           outreachId={outreachTurn?.id ?? null} outreach={outreach}
         />
       </div>
-      {composer}
+      {view === 'chat' && composer}
     </section>
   );
 }
