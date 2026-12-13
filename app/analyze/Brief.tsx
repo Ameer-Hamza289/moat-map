@@ -6,7 +6,7 @@ import { CheckIcon, CopyIcon, DownloadIcon } from 'lucide-react';
 import type { CompetitorIntel, Idea, Plan, StrategyFinal } from '@/lib/strategy';
 import type { CompetitorHistory, Prediction, TimeMachine as TM } from '@/lib/timemachine';
 import { Bar, Reveal } from '../(site)/motion';
-import { planFor, rankIdeas, sectionsFor, sourceFor } from './brief-data';
+import { planFor, priceSeries, rankIdeas, sectionsFor, sourceFor, startingPrice, type PriceSeries } from './brief-data';
 
 const mono = 'font-[family-name:var(--font-mono)]';
 const display = 'font-[family-name:var(--font-display)] tracking-tight';
@@ -192,6 +192,113 @@ function Competitors({ list }: { list: CompetitorIntel[] }) {
   );
 }
 
+// Categorical slots 1–8 of the dataviz reference palette, in fixed order (validated on white).
+const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+const money = (c: string, v: number) => `${c}${Number.isInteger(v) ? v : v.toFixed(2)}`;
+
+/** A tick step of 1, 2 or 5 × 10ⁿ so the y-axis lands on readable prices. */
+function niceStep(v: number) {
+  const p = 10 ** Math.floor(Math.log10(v || 1));
+  return ([1, 2, 5, 10].find((m) => m * p >= v) ?? 10) * p;
+}
+
+/** Starting price over time: one line per competitor, from their archived pricing pages. */
+function PriceChart({ series }: { series: PriceSeries[] }) {
+  const [hover, setHover] = useState<{ s: number; i: number } | null>(null);
+  // One y-axis needs one currency: chart the most common one, list the rest below.
+  const counts = series.reduce<Record<string, number>>((m, s) => ({ ...m, [s.currency]: (m[s.currency] ?? 0) + 1 }), {});
+  const currency = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  const shown = series.filter((s) => s.currency === currency);
+  const other = series.filter((s) => s.currency !== currency);
+  const all = shown.flatMap((s) => s.points);
+  if (!all.length) return null;
+
+  const W = 640, H = 260, L = 52, R = 118, T = 14, B = 30;
+  const t = (at: string) => Date.parse(at);
+  const t0 = Math.min(...all.map((p) => t(p.at))), t1 = Math.max(...all.map((p) => t(p.at)));
+  const top = Math.max(...all.map((p) => p.value)) * 1.1;
+  const step = niceStep(top / 4);
+  const yMax = Math.ceil(top / step) * step;
+  const x = (at: string) => (t1 === t0 ? (L + W - R) / 2 : L + ((t(at) - t0) / (t1 - t0)) * (W - L - R));
+  const y = (v: number) => T + (1 - v / yMax) * (H - T - B);
+  const yTicks = Array.from({ length: Math.round(yMax / step) + 1 }, (_, k) => k * step);
+  const y0 = new Date(t0).getUTCFullYear(), y1 = new Date(t1).getUTCFullYear();
+  const xTicks = y1 > y0
+    ? Array.from({ length: y1 - y0 }, (_, k) => `${y0 + k + 1}-01-01`)
+    : [...new Set([new Date(t0), new Date(t1)].map((d) => d.toISOString().slice(0, 10)))];
+
+  // End labels, nudged apart so they never overlap.
+  const ends = shown.map((s, k) => ({ k, y: y(s.points.at(-1)!.value) })).sort((a, b) => a.y - b.y);
+  ends.forEach((e, j) => { if (j && e.y - ends[j - 1].y < 14) e.y = ends[j - 1].y + 14; });
+  const endY = Object.fromEntries(ends.map((e) => [e.k, e.y]));
+
+  const tip = hover && shown[hover.s]?.points[hover.i];
+  return (
+    <figure className="mt-5">
+      <figcaption className={`${display} text-lg font-semibold`}>Starting price over time</figcaption>
+      <p className={`mt-0.5 text-sm ${muted}`}>Lowest paid price on each archived pricing page ({currency}), per competitor. Hover a point for the date.</p>
+      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {shown.map((s, k) => (
+          <li key={s.competitor} className="flex items-center gap-1.5">
+            <span aria-hidden className="h-0.5 w-4 rounded-full" style={{ background: SERIES[k % SERIES.length] }} />{s.competitor}
+          </li>
+        ))}
+      </ul>
+      <div className="relative mt-2">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full overflow-visible" role="img" aria-label={`Line chart of starting price over time for ${shown.map((s) => s.competitor).join(', ')}. The same data is in the table below.`}>
+          {yTicks.map((v) => (
+            <g key={v}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} stroke="#0B3A5E" strokeOpacity={v ? 0.08 : 0.25} />
+              <text x={L - 8} y={y(v)} dy="0.32em" textAnchor="end" className="fill-[#0A1F33]/55 text-[11px]">{money(currency, v)}</text>
+            </g>
+          ))}
+          {xTicks.map((d) => (
+            <text key={d} x={x(d)} y={H - 8} textAnchor="middle" className="fill-[#0A1F33]/55 text-[11px]">{xTicks.length > 2 || y1 > y0 ? d.slice(0, 4) : d.slice(0, 7)}</text>
+          ))}
+          {hover && tip && <line x1={x(tip.at)} x2={x(tip.at)} y1={T} y2={H - B} stroke="#0B3A5E" strokeOpacity={0.25} strokeDasharray="3 3" />}
+          {shown.map((s, k) => {
+            const c = SERIES[k % SERIES.length];
+            const last = s.points.at(-1)!;
+            return (
+              <g key={s.competitor} opacity={hover && hover.s !== k ? 0.35 : 1}>
+                <polyline points={s.points.map((p) => `${x(p.at)},${y(p.value)}`).join(' ')} fill="none" stroke={c} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+                {s.points.map((p, i) => (
+                  <circle key={i} cx={x(p.at)} cy={y(p.value)} r={hover?.s === k && hover.i === i ? 6 : 4} fill={c} stroke="#fff" strokeWidth={2} />
+                ))}
+                <line x1={x(last.at) + 7} x2={W - R + 10} y1={y(last.value)} y2={endY[k]} stroke={c} strokeOpacity={0.4} />
+                <text x={W - R + 14} y={endY[k]} dy="0.32em" className="fill-[#0A1F33] text-[11px]">{s.competitor.length > 14 ? `${s.competitor.slice(0, 13)}…` : s.competitor}</text>
+              </g>
+            );
+          })}
+          {/* Hit targets, larger than the marks */}
+          {shown.map((s, k) => s.points.map((p, i) => (
+            <circle key={`${k}-${i}`} cx={x(p.at)} cy={y(p.value)} r={12} fill="transparent" onMouseEnter={() => setHover({ s: k, i })} onMouseLeave={() => setHover(null)} />
+          )))}
+        </svg>
+        {hover && tip && (
+          <div className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md bg-white px-2.5 py-1.5 text-xs shadow-md ring-1 ring-[#0B3A5E]/10" style={{ left: `${(x(tip.at) / W) * 100}%`, top: `${(y(tip.value) / H) * 100 - 3}%` }}>
+            <p className="font-semibold">{shown[hover.s].competitor}</p>
+            <p className={muted}>{tip.at} · from <span className="font-semibold text-[#0A1F33]">{money(currency, tip.value)}</span>{tip.free && ' · free plan too'}</p>
+          </div>
+        )}
+      </div>
+      {other.length > 0 && <p className={`mt-1 text-sm ${muted}`}>Priced in another currency, so not on this chart: {other.map((s) => `${s.competitor} (${s.currency})`).join(', ')}.</p>}
+      <details className="mt-2 text-sm">
+        <summary className={`cursor-pointer ${muted}`}>Show as table</summary>
+        <table className="mt-2 w-full text-left">
+          <thead><tr className={`${mono} text-[11px] ${muted}`}><th className="py-1 font-normal">Competitor</th><th className="py-1 font-normal">Date</th><th className="py-1 font-normal">Starting price</th></tr></thead>
+          <tbody>
+            {series.flatMap((s) => s.points.map((p) => (
+              <tr key={`${s.competitor}-${p.at}`} className={`border-t ${rule}`}><td className="py-1">{s.competitor}</td><td className={`${mono} py-1 text-xs`}>{p.at}</td><td className="py-1">{money(s.currency, p.value)}{p.free && <span className={muted}> + free plan</span>}<Cites ns={p.n ? [p.n] : []} /></td></tr>
+            )))}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+  );
+}
+
 /** One competitor's archived versions on a slider: scrub through time and see what the site said then. */
 function History({ h }: { h: CompetitorHistory }) {
   // One stop per archive date; the pricing and home versions of that date are shown together.
@@ -219,8 +326,8 @@ function History({ h }: { h: CompetitorHistory }) {
         {home && <p className={`${display} mt-1 text-lg font-semibold`}>“{home.headline || 'no headline'}”<Cites ns={home.n ? [home.n] : []} /></p>}
         {pricing && (
           <p className="mt-2">
-            <span className={`${mono} text-[11px] text-[#0A1F33]/45`}>Pricing </span>
-            {pricing.prices.length ? pricing.prices.join(' · ') : 'no prices shown'}{pricing.free && <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-xs ring-1 ring-[#1D9BF0]/30">free plan</span>}
+            <span className={`${mono} text-[11px] text-[#0A1F33]/45`}>Starting price </span>
+            {(() => { const sp = startingPrice(pricing.prices); return sp ? <span className="font-semibold">{money(sp.currency, sp.value)}</span> : 'not shown'; })()}{pricing.free && <span className="ml-2 rounded bg-white px-1.5 py-0.5 text-xs ring-1 ring-[#1D9BF0]/30">free plan</span>}
             {pricing.plans.length > 0 && <span className={muted}> · {pricing.plans.join(', ')}</span>}<Cites ns={pricing.n ? [pricing.n] : []} />
           </p>
         )}
@@ -269,6 +376,7 @@ function TimeMachine({ tm }: { tm: TM }) {
   return (
     <div className="mt-2">
       <p className={`mt-2 text-[15px] ${muted}`}>Each competitor&apos;s homepage and pricing page over time, read from the Wayback Machine through Olostep. Drag the slider to see what they said and charged on that date.</p>
+      <PriceChart series={priceSeries(tm.histories)} />
       {tm.histories.filter((h) => h.pages.length).map((h) => <History key={h.competitor} h={h} />)}
       {tm.forecast.length > 0 && (
         <div className="mt-8">
