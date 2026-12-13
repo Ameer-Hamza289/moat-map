@@ -15,7 +15,7 @@ Hackathon: **Agents at Work by Olostep**. Submission is due **Sunday 13 Dec 2026
 - It writes plans, not just findings.
 - It re-runs and tells you what changed: new launches, price moves and new complaint themes.
 
-The earlier features stay in the app as secondary modes:
+The earlier features stay as API routes (the chat UI now focuses on strategy runs and follow-ups):
 - **Company research:** a cited report on any company, plus an outreach email.
 - **Compare two:** a side-by-side comparison of two companies.
 
@@ -75,7 +75,8 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
   - Ranked ideas table
   - Implementation plans with a bottleneck → solution table
   - Sources
-- **Secondary tabs:** Research a company (with the outreach panel), and Compare two.
+- **Chat:** every later message is a follow-up on the brief; chats are saved per user.
+- **Action items:** a panel above the chat gathers next steps from every turn and exports them for Notion (`.md` page or `.csv` database).
 - **Export:** copy or download the brief as Markdown.
 
 ## 5. Milestones (one PR each, merged when tested; PRs target `main` since 12 Dec 3:25 PM PKT)
@@ -126,7 +127,7 @@ Olostep client lib/olostep.ts  retries, in-memory cache, credit tally, mock mode
 - Scheduled runs with alerts by email or Slack.
 - Persistent storage (SQLite or Postgres) instead of JSON snapshots.
 - Choose competitors manually.
-- Export to Notion or Google Docs.
+- Send action items straight to Notion over its API (today they export as files Notion imports), or to Google Docs.
 - Team workspaces.
 
 ## 9a. Backlog
@@ -223,7 +224,7 @@ Each question has a short answer that describes what the system does **today**, 
     - Keep the public-web response cache shared (it contains no customer data), but scope snapshots, traces and reports per tenant in Postgres with row-level security.
 
 - [x] **How do you handle API rate limits?**
-  - **Groq:** each model has its own per-minute token budget. Extraction rotates across two worker models and a staggered start spaces out parallel calls. 429s honor `retry-after`, up to 6 tries.
+  - **Groq:** each model has its own per-minute token budget. Extraction rotates across two worker models and a staggered start spaces out parallel calls. On a 429 a model with a backup hands over at once; the last model honors `retry-after` at most twice (`LLM_MAX_429_WAITS`).
   - **Olostep:** 429s and 5xx get exponential backoff (3 tries) and timeouts are retried. The cache and dedupe cut the number of calls.
   - Retries are counted per run on the ledger: 2 on average in the eval.
 

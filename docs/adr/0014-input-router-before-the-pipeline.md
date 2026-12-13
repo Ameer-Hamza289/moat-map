@@ -18,7 +18,7 @@ A small router (`lib/router.ts`) runs before anything else and sorts each messag
 | --- | --- | --- | --- |
 | `url` | `cal.com`, "analyze cal.com please" | The full pipeline, as before | ~100-120 |
 | `company` | "Notion" | The full pipeline; it finds the site first | ~115-135 |
-| `description` | "a scheduling tool for clinics" | The pipeline without the site stage. The description becomes the profile, and complaint mining searches the category's pains instead of the startup's own reviews | ~70-100 |
+| `description` | "a scheduling tool for clinics" | The pipeline without the site stage, unless the message names the startup's own site ("our site is posthog.com, we sell to…"): then the site is read and the founder's words go to the profiler as context. The description becomes the profile, and complaint mining searches the category's pains instead of the startup's own reviews | ~70-100 |
 | `followup` | "plan idea 2", "go deeper on pricing" | Only the step the question needs (see below) | 0 for most |
 | `chat` | "hi", "asdfgh", "tell me a joke" | A canned reply with an example input | 0 |
 

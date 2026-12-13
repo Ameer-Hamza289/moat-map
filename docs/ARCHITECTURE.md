@@ -235,7 +235,7 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | --- | --- |
 | Olostep 429 / 5xx / timeout (90 s) / network error | Retry with exponential backoff (3 tries); the failure is recorded on the ledger |
 | Olostep 4xx | No retry; the step degrades. A competitor with no pages still appears with what was found. |
-| Groq 429 (per-minute token limit) | Honor `retry-after`, up to 6 tries; retries are counted per call |
+| Groq 429 (per-minute token limit) | A model with a backup after it hands the call over at once; the last model honors `retry-after` at most `LLM_MAX_429_WAITS` (2) times. Retries are counted per call |
 | Groq 413 (request too large) | Inputs are budgeted per provider (`contextChars`). The tool loop retries once with smaller tool results. |
 | Groq `json_validate_failed` | Retry in plain mode and parse leniently (`parseJsonObject`) |
 | LLM returns invalid or partial JSON | Schema repair, then defaults, and the outcome is recorded |
@@ -247,7 +247,7 @@ LLM spend is under 20% of the total. Olostep credits dominate, and the largest s
 | LLM provider down mid-run | Failover per call to the next keyed provider, with a 60 s circuit breaker; if all are down, the stage re-runs on Olostep and the brief says which stages degraded ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)) |
 | Unhandled error or client disconnect | The trace is saved as `failed` or `aborted`; completed stages are checkpointed and `{"resume": run id}` continues without redoing them ([ADR 0011](adr/0011-stage-checkpoints-and-resume.md)) |
 | Junk or off-topic input ("hi", keyboard mash) | The input router replies with an example and spends 0 credits; a classifier outage falls back to a heuristic ([ADR 0014](adr/0014-input-router-before-the-pipeline.md)) |
-| Spam, scripted loops, many tabs, huge bodies | Body cap (413), per-user rate limit (429), one run per user (409), per-user and global daily credit quotas, stop spending when the client disconnects ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)) |
+| Spam, scripted loops, many tabs, huge bodies | Body cap (413), per-user rate limit (429), one run per user (a new run takes the lock over), per-user and global daily credit quotas, a per-user daily LLM token quota, the first 2 failed runs a day free, stop spending when the client disconnects ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)) |
 | Prompt injection in a scraped page | Fenced `<source>` blocks, an untrusted-data policy in every prompt, an instruction filter with flags on the ledger, and no tools in the strategy agents ([ADR 0010](adr/0010-prompt-injection-defense.md)) |
 
 **Observability:**

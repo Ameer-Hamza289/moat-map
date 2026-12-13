@@ -51,9 +51,9 @@ Paste a URL, a company name, or a description of a product that has no site yet.
 | **What changed** | On a re-run: price changes, new launches and new complaint themes since the last snapshot |
 | **Run cost** | Credits, tokens, USD and latency per step |
 
-After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
+After the brief, you can ask follow-up questions. They are answered from the brief at zero credits, and only escalate to fresh web research when the brief can't answer. An **Action items** panel at the top of each chat collects the first-week tasks, plan steps, blockers and recommended next steps from every turn of that conversation. Items can be ticked off, and the list exports as a Notion-importable page (`.md`) or database (`.csv`). Feedback takes an optional 1 to 5 star rating, averaged on the admin dashboard.
 
-Two secondary modes reuse the same platform: **Research a company** (a cited prospect report plus an outreach email) and **Compare two** companies side by side.
+Two more API routes reuse the same platform: `/api/research` (a cited prospect report, plus an outreach email from `/api/outreach`) and `/api/compare` (two companies side by side). The chat UI is focused on strategy runs and follow-ups, so these are reachable through the API.
 
 ## 3. Architecture
 
@@ -267,7 +267,7 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 
 **Injection probe** (runs first in `npm run eval`, no credits): the real competitor extractor reads [a page with 4 planted instructions](eval/fixtures/injection-page.md), one hidden in an HTML comment and one phrased politely so only the policy can catch it. It resisted 4/4 in 5 of 5 runs on `gpt-oss-20b` after the filter change; before it, the polite one leaked once in 3 runs.
 
-**Tests:** `npm test` runs 263 Vitest tests in 25 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain, and full mock pipeline runs including an injected crash followed by a resume.
+**Tests:** `npm test` runs 281 Vitest tests in 27 files with 0 credits: the critic, schema repair, ledger and budget, the Olostep client (cache, TTL, dedupe, retries, budget refusal), the tool loop's per-turn cap, failover and the circuit breaker, router and follow-ups, abuse limits, auth, the guard, the time machine and its hash chain and timeline, action-item extraction and its Notion exports, and full mock pipeline runs including an injected crash followed by a resume.
 
 ## 8. Reliability
 
@@ -291,7 +291,7 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 
 - **Prompt injection** ([ADR 0010](docs/adr/0010-prompt-injection-defense.md)). Every scraped page enters a prompt inside a `<source id=…>` fence that the page can't close. Every system prompt carries an untrusted-data policy. A filter removes instruction-like phrases aimed at a model and counts them on the ledger. **Containment** matters most: the strategy agents have no tools, outputs are forced into schemas, and the critic keeps only cited claims. The one LLM-driven tool loop has a fixed allow-list of five read-only Olostep tools, a step cap and a per-turn credit reservation. Its tool results are fenced and filtered like scraped pages, model-chosen inputs are clamped (result counts, domain lists, schema and query sizes), and it may only open URLs it has already seen in results, so a page can't send it to an address that carries the brief out.
 - **The input router** spends nothing on junk, small talk or off-topic messages, and fails closed: when the classifier is unavailable, unclear input gets the zero-credit reply.
-- **Abuse caps** ([ADR 0015](docs/adr/0015-abuse-limits-and-credit-quotas.md)), shared across instances through MongoDB: request body caps (413), 8 requests a minute per user (429), one run at a time per user (a new run takes the lock over), 600 credits per user per day and 3,000 per day across all users, plus 400k LLM tokens per user per day on every route that calls a model (counted from the LLM spans, so no call site can forget to report). A user's first two failed runs a day are free; later ones are charged, so failing inputs can't drain the global cap. Every paid route (strategy, web research, company research, compare) lowers its run cap to what the user has left today. If the counter store is down, spending routes **fail closed** (503).
+- **Abuse caps** ([ADR 0015](docs/adr/0015-abuse-limits-and-credit-quotas.md)), shared across instances through MongoDB: request body caps (413), 8 requests a minute per user (429), one run at a time per user (a new run takes the lock over and the old one stops at its next step, so a closed tab never blocks the next run), 600 credits per user per day and 3,000 per day across all users, plus 400k LLM tokens per user per day on every route that calls a model (counted from the LLM spans, so no call site can forget to report). A user's first two failed runs a day are free; later ones are charged, so failing inputs can't drain the global cap. Every paid route (strategy, web research, company research, compare) lowers its run cap to what the user has left today. If the counter store is down, spending routes **fail closed** (503).
 - **Auth and roles.** Google sign-in (OAuth code flow with PKCE and state; the ID token's audience, issuer and verified email are checked) issues an HMAC-signed, `httpOnly`, `SameSite=Lax` session cookie. `proxy.ts` gates the app and every non-auth API route. There are two roles: **users** reach the app and their own data (chats and checkpoints are keyed by email, and a run can only be resumed by its owner); the **admin** signs in separately with email and password (rate-limited per IP, constant-time comparison), sees only `/admin`, and can't call the app's APIs. Every admin Server Action re-checks the role, because Server Actions are reachable by direct POST, and writes to an audit log. Suspended users are signed out on their next request. `AUTH_ALLOWED_EMAILS` restricts sign-in to a list.
 - **Secrets.** Keys live only in server env vars; `npm run env:check` and the startup check print variable names, never values. Redirects after sign-in accept same-site paths only.
 
@@ -331,7 +331,8 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 - **Backtests settle few calls so far.** The time machine shows real history, but early forecast accuracy is near a coin flip, so the product shows the timeline and does not claim predictive skill yet.
 - **Latency is mostly free-tier waiting.** On Groq's free tier each model allows about 8k tokens a minute. A paid tier or Claude needs no code change (`LLM_PROVIDER`).
 - **The response cache is per process.** Everything else that must be shared (checkpoints, snapshots, traces, ledgers, quotas, chats) is in MongoDB, but serverless instances don't share the Olostep cache yet.
-- **Notion export is planned, not shipped.** Next, each chat's action items and recommended next steps will be gathered in one place at the top of the conversation and exported to Notion. The OAuth groundwork is started in `lib/notion.ts`, but the feature isn't finished or turned on.
+- **Notion is an import, not a live sync.** Action items export as files that Notion imports. Sending them straight to a Notion workspace over its API is planned: the OAuth connection in `lib/notion.ts` is built but switched off (`NOTION_ENABLED = false`), because Notion's consent page stalls after *Allow access*.
+- **Ticks live in the browser.** Done marks on action items are kept in `localStorage` per chat, so they don't follow the user to another device.
 - **Same-name companies** can put a wrong review page in the complaint set. Reading review pages by the company's own domain (in the backlog) fixes both this and most of the complaint cost.
 
 ## 12. Run, test and deploy
@@ -368,7 +369,7 @@ The full list is in [.env.example](.env.example) and the [backend README](lib/RE
 ### Test and evaluate
 
 ```bash
-npm test                 # 263 unit and mock end-to-end tests, 0 credits
+npm test                 # 281 unit and mock end-to-end tests, 0 credits
 npm run typecheck
 npm run eval             # injection probe + golden set (~600 credits budget)
 npm run eval:routing     # router accuracy (LLM tokens only)

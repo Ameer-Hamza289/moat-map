@@ -77,7 +77,7 @@ How the adapter works:
 - **Tiers:** `getLLM('main')` is used for gap analysis, plans and report writing. `getLLM('worker', slot)` is used for extraction, and the slot rotates across worker models.
 - **Why workers:** Groq's free tier allows about 8k tokens per minute *per model*, so spreading extraction across models runs it in parallel without hitting 429s.
 - **Prompt size:** inputs are trimmed to `contextChars` (13,000 characters for Groq).
-- **Rate limits:** 429s are waited out using `retry-after`.
+- **Rate limits:** on a 429, a model with a backup after it hands the call over at once; the last model waits out `retry-after` at most `LLM_MAX_429_WAITS` times.
 - **Groq JSON errors:** when Groq rejects invalid JSON (`json_validate_failed`), the call retries in plain mode and parses leniently.
 - **Model output:** `<think>` tags and 【n】 citations are normalized.
 
@@ -123,7 +123,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `OLOSTEP_TIMEOUT_MS` / `LLM_TIMEOUT_MS` | `90000` / `120000` | Per-request timeouts |
 | `OLOSTEP_CACHE_TTL_MS` / `OLOSTEP_CACHE_MAX` | `86400000` / `2000` | Response cache lifetime and size, per server process |
 | `STREAM_BUDGET_MS` | `280000` | A stream ends itself with a resumable error before the platform's 300 s limit |
-| `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
+| `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens (`LIMIT_USER_DAILY_TOKENS`, 400k), free failed runs (`LIMIT_FREE_FAILED_RUNS`, 2), one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)) |
 | `OLOSTEP_USD_PER_1K_CREDITS` | `0.5` | Used by the cost report |
 | `LLM_JUDGE_MODEL` | last worker model | Eval judge |
 | `EVAL_MAX_CREDITS` | `600` | Credit budget for a whole `npm run eval` |
@@ -131,6 +131,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `LLM_FAILOVER` | on | `off` disables failover to other providers with keys |
 | `LLM_CIRCUIT_MS` | `60000` | How long a failed provider is skipped |
 | `LLM_TRIES` | `6` | Tries per LLM call before it counts as an outage |
+| `LLM_MAX_429_WAITS` | `2` | Times the last model in the chain waits out a 429 (models with a backup hand over at once) |
 | `VOICE_REDDIT_PER_COMPANY` | `2` | Reddit threads per company in the one combined Reddit search (15 credits + 1 per thread); `0` turns it off |
 
 ## Testing
@@ -138,7 +139,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 ```bash
 npm run smoke        # key checks: Olostep, Groq, Claude
 npm test             # unit tests + mock pipeline (0 credits)
-npm run eval         # golden-set evaluation (~450 credits)
+npm run eval         # golden-set evaluation (EVAL_MAX_CREDITS, default 600)
 npx tsc --noEmit
 curl -N -X POST localhost:3000/api/strategy -H 'Content-Type: application/json' -d '{"startup":"cal.com"}'
 ```

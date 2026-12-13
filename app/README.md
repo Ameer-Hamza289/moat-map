@@ -1,33 +1,38 @@
 # Frontend
 
-This is a Next.js 16 (App Router) and React 19 app. All logic lives in one client component, and streaming comes from the API routes. There is no extra state library or UI kit.
+A Next.js 16 (App Router) and React 19 app, styled with Tailwind CSS 4 and shadcn/ui components (`components/ui`, `components/ai-elements`). Agent work streams from the API routes as NDJSON; the UI never calls Olostep or an LLM itself.
 
-## Files
+## Routes and files
 
-| File | What it does |
+| Path | What it is |
 | --- | --- |
-| `page.tsx` | Server component. Shows the title, the tagline and which LLM does the reasoning. Passes the example inputs from `lib/config.ts`. |
-| `ResearchApp.tsx` | The whole UI: mode tabs, input, live step timeline, report view, export, outreach panel. |
-| `globals.css` | Plain CSS. No framework. |
-| `layout.tsx` | HTML shell. |
-| `api/*/route.ts` | The backend endpoints. See the [backend README](../lib/README.md). |
+| `(site)/` | Landing page (`/`): hero, workflow, sections, and a URL field that starts a run |
+| `login/` | Google sign-in |
+| `analyze/[[...chat]]/page.tsx` | The app. `/analyze` starts a new chat, `/analyze/<id>` reopens a saved one (owner only) |
+| `ResearchApp.tsx` | Client state for one chat: sends turns, reads the stream, saves the chat, outreach, copy and download |
+| `analyze/Thread.tsx` | Renders the turns of a chat: live steps (`RunView`), the brief, follow-up answers |
+| `analyze/Brief.tsx` | The strategy brief, including the competitor time machine timeline |
+| `analyze/ActionItems.tsx`, `action-items.ts` | The Action items panel and its Notion exports (below) |
+| `analyze/AppSidebar.tsx` | Saved chats, today's credits left (`/api/usage`), settings, feedback |
+| `analyze/FeedbackDialog.tsx` | Feedback with an optional 1 to 5 star rating (`/api/feedback`) |
+| `admin/` | Admin dashboard (`/admin`, separate email and password sign-in): overview, runs with per-step traces, chats, users, usage, feedback, audit log, system check |
+| `privacy/` | Privacy page |
+| `api/*/route.ts` | Backend endpoints. See the [backend README](../lib/README.md) |
 
-## Screens (modes)
+## A chat
 
-1. **Analyze my startup** (default) posts to `/api/strategy` with `{ startup }`. The result is the strategy brief:
-   - changes since the last run
-   - your product
-   - competitor table
-   - complaints
-   - feature gaps
-   - switching and pricing opportunities
-   - ranked ideas table
-   - implementation plans with bottleneck → solution tables
-   - sources
-2. **Research a company** posts to `/api/research` with `{ company }`. It shows a cited prospect report, plus an **outreach panel** on the right that calls `/api/outreach` to write an email from the report.
-3. **Compare two** posts to `/api/compare` with `{ a, b }`. It shows tabs for the comparison and each company's own report, and the outreach panel works on the selected company.
+The first message of a chat goes to `/api/strategy`; the server's input router decides whether it is a URL, a company name, a description, or small talk. Every later message is a follow-up: it is answered from the brief when it can be, and goes to web research only when it needs fresh facts. Chats are saved per user in MongoDB.
 
-Every result has **Download .md** and **Copy** buttons.
+The brief shows changes since the last run, your product, competitors, the time machine timeline, voice of the customer with the pain matrix, gaps, ranked ideas, implementation plans with bottleneck → solution tables, run cost and sources. Every result can be copied as Markdown or downloaded as `.md`.
+
+## Action items
+
+The panel above the conversation gathers, from every turn of the chat: the plans' first-week tasks, recommended next steps from follow-up answers, plan steps, blockers to clear, and ideas to scope. Each item has a priority and the idea or question it came from. Items are de-duplicated, ticks are kept in this browser per chat, and the list exports as:
+
+- **`.md`**: a Notion page with to-do checkboxes (Notion: *Import → Markdown*)
+- **`.csv`**: a Notion database with Task, Status, Priority, Type, Idea or question, Phase and Product columns (Notion: *Import → CSV*)
+
+Extraction and both exports are pure functions in `action-items.ts`, tested in `tests/action-items.test.ts`.
 
 ## Streaming
 
@@ -35,27 +40,23 @@ The routes return NDJSON, one `AgentEvent` per line:
 
 | Event | Meaning |
 | --- | --- |
+| `route` | What the input router decided |
+| `run` | The run id, used to resume a stopped run |
 | `text` | A plan or narration line |
-| `thinking` | Model reasoning, hidden behind "Show model reasoning" |
-| `tool_call` | A step started. It is shown with a spinner and a friendly label from `TOOL_LABEL`. |
-| `tool_result` | The step finished. Shows a summary, the Olostep credits it used and ✓/✗. The credit counter adds these up. |
-| `final` | The markdown report, sources, total credits and steps. Strategy runs also carry structured `strategy` data, and compare runs carry `reports`. |
-| `error` | Shown in a red box |
+| `thinking` | Model reasoning, collapsed by default |
+| `tool_call` | A step started, shown with a label and a spinner |
+| `tool_result` | The step finished: a summary, its Olostep credits and ✓/✗ |
+| `final` | The report, sources, total credits and steps; strategy runs also carry structured `strategy` data |
+| `error` | Shown inline; resumable errors offer a retry that continues the run |
 
-`ResearchApp.run()` reads the stream with `fetch` + `ReadableStream.getReader()`, splits it on newlines and passes each event to `handle()`. The **Stop** button aborts the fetch.
-
-Reports are rendered with `react-markdown` + `remark-gfm` (tables), and links open in a new tab.
+`ResearchApp` reads the stream with `fetch` and `ReadableStream.getReader()`, splits it on newlines and patches the current turn. **Stop** aborts the fetch, which also stops spending on the server.
 
 ## Run
 
 ```bash
 npm run dev     # http://localhost:3000
 npm run build && npm start
-npx tsc --noEmit
+npm run typecheck
 ```
 
-Set `OLOSTEP_MOCK=1` to work on the UI without spending credits. Olostep calls then return placeholder data.
-
-## Adding a step label
-
-New backend steps show up automatically under their tool name. To give one a friendly label, add it to `TOOL_LABEL` in `ResearchApp.tsx`.
+Set `OLOSTEP_MOCK=1` to work on the UI without spending credits.
