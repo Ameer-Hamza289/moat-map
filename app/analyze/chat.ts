@@ -1,6 +1,7 @@
 import type { Step } from './run-view';
 import { rankIdeas } from './brief-data';
 
+export type Competitor = { name: string; website: string; why?: string };
 export type TurnKind = 'strategy' | 'one' | 'compare' | 'followup';
 export type Turn = {
   id: string; kind: TurnKind; text: string; b?: string; // b: second company for compare
@@ -8,7 +9,11 @@ export type Turn = {
   credits: number; startedAt: number; elapsedMs: number; running: boolean; collapsed: boolean;
   stopped?: boolean; // the user pressed Stop
   resume?: string; // strategy run id to resume from on Try again (finished stages are reused, not re-paid)
+  review?: Competitor[]; // the run paused for the user to confirm these competitors (resumes from `resume`)
 };
+
+/** "continue" / "retry" typed instead of pressing Try again (the server would otherwise read it as a company name). */
+export const wantsRetry = (text: string) => /^(continue|cont|retry|try again|again|resume|go on|carry on|keep going|proceed|redo|re-?run|restart|start again)[\s!.?]*$/i.test(text.trim());
 
 /** What the chat is about: the business name the agent found, else the first message (cut short when it's a description). */
 export function subjectOf(turns: Turn[]): string {

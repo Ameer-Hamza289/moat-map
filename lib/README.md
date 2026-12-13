@@ -6,7 +6,7 @@ Everything server-side lives in `lib/`. The API routes in `app/api/` are thin wr
 
 | Route | Body | Returns | Code |
 | --- | --- | --- | --- |
-| `POST /api/strategy` | `{ startup }`, a URL or name | NDJSON stream; `final` carries the strategy brief and structured data | `strategy.ts` |
+| `POST /api/strategy` | `{ startup }`, a URL or name; `{ resume, competitors? }` to continue | NDJSON stream; `final` carries the strategy brief and structured data | `strategy.ts` |
 | `POST /api/research` | `{ company }` | NDJSON stream; `final` carries the cited company report | `company.ts` |
 | `POST /api/compare` | `{ a, b }` | NDJSON stream; `final` carries the comparison and both reports | `compare.ts` |
 | `POST /api/outreach` | `{ company, report, sender }` | JSON `{ subject, body, writer, credits }` | `outreach.ts` |
@@ -48,7 +48,7 @@ All routes run on the Node runtime. Streaming routes set `maxDuration = 300`.
 | # | Agent step | Olostep | LLM |
 | --- | --- | --- | --- |
 | 1 | **Own-site reader**: resolve a name to a URL if needed, map the site, pick home/pricing/product/about with `pickPages()`, then scrape | `searches` (name only), `maps`, `scrapes` | worker model: product profile JSON |
-| 2 | **Competitor finder**: ask for the closest direct competitors with domains. Falls back to an "alternatives" search. A re-run reuses the competitors from the last snapshot. | `answers` (`json_format`) | none |
+| 2 | **Competitor finder**: ask for the closest direct competitors with domains. Falls back to an "alternatives" search. A re-run reuses the competitors from the last snapshot. In the app (`review`), the run then pauses with a `competitors` event so the user can confirm, remove or add (up to 6); `{ resume, competitors }` continues from the checkpoint with that list. | `answers` (`json_format`) | none |
 | 3 | **Competitor researcher**, run for each competitor in parallel: map, pricing/product pages, launch-news search | `maps`, `scrapes`, `searches` | worker models, rotated: positioning, features, pricing, launches, strengths, weaknesses |
 | 4 | **Complaint miner**: search review and forum sites for you and for competitors, with page content included | `searches` + `scrape_options` + `include_domains` | worker model: complaints, each tied to a source; retries on the second worker |
 | 5 | **Gap analyst**: feature gaps, switching and pricing opportunities, and 5–7 ideas rated impact/effort/confidence (1–5) | none | main model, JSON |
@@ -117,7 +117,7 @@ How the adapter works:
 - **Budget guardrail.** `olo()` reserves each call's worst-case credits before sending it and throws `BudgetExceeded` past the run cap. The tool loop (`agent.ts`) does the same per turn with `estimateToolCredits()`, so parallel tool calls can't overshoot its cap. Identical calls already in flight share one request, and cache hits count as 0 credits. The response cache is bounded: entries expire after 24 h (`OLOSTEP_CACHE_TTL_MS`) and the oldest are evicted past 2,000 (`OLOSTEP_CACHE_MAX`).
 - **`schemas.ts`.** Zod contracts check every LLM JSON output at agent boundaries. Invalid items are repaired or dropped and defaults fill in. The result for each output (valid, repaired or defaulted) is recorded.
 - **`pricing.ts`.** List prices for each model and for Olostep credits, used by the cost report.
-- **Timeouts:** Olostep calls time out after 90 s (`OLOSTEP_TIMEOUT_MS`) and LLM calls after 120 s (`LLM_TIMEOUT_MS`). Timeouts and network errors are retried with backoff.
+- **Timeouts:** Olostep calls time out after 90 s (`OLOSTEP_TIMEOUT_MS`), except a site map, which gives up after 20 s and 2 tries (`OLOSTEP_MAP_TIMEOUT_MS`) because the run then just reads the home page; LLM calls time out LLM calls after 120 s (`LLM_TIMEOUT_MS`). Timeouts and network errors are retried with backoff.
 - **Failover (`llm.ts`).** `getLLM()` returns a chain of every provider with a key. An outage moves a call to the next provider, and a 60 s circuit breaker skips a dead one. If all are down, the stage re-runs on Olostep and is listed in `quality.degraded`.
 - **`guard.ts`, prompt-injection defense.** Sources go into prompts as fenced `<source>` blocks with an untrusted-data policy, and instruction-like phrases are removed and counted (`cost.injectionFlags`).
 - **Checkpoints.** Each finished stage is saved (MongoDB `checkpoints`, or `.data/runs/<run id>.checkpoint.json` without a database). A crash saves the trace and returns the run id; `POST /api/strategy {"resume": "<run id>"}` continues from the last finished stage.
@@ -148,6 +148,7 @@ See [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md) for diagrams, the cost model
 | `COMPANY_EXTRA_PAGES`, `COMPANY_AGENT_STEPS` | `3`, `4` | |
 | `OLOSTEP_MOCK` | off | `1` returns fake Olostep data |
 | `OLOSTEP_TIMEOUT_MS` / `LLM_TIMEOUT_MS` | `90000` / `120000` | Per-request timeouts |
+| `OLOSTEP_MAP_TIMEOUT_MS` | `20000` | Timeout for a site map (`/v1/maps`), tried twice |
 | `OLOSTEP_CACHE_TTL_MS` / `OLOSTEP_CACHE_MAX` | `86400000` / `2000` | Response cache lifetime and size, per server process |
 | `STREAM_BUDGET_MS` | `280000` | A stream ends itself with a resumable error before the platform's 300 s limit |
 | `LIMIT_*` | see `.env.example` | Abuse limits: requests per minute, per-user and global daily credits, per-user daily LLM tokens (`LIMIT_USER_DAILY_TOKENS`, 400k), free failed runs (`LIMIT_FREE_FAILED_RUNS`, 2), one run per user ([ADR 0015](../docs/adr/0015-abuse-limits-and-credit-quotas.md)), runs at once and queue length (`LIMIT_MAX_RUNNING` 3, `LIMIT_QUEUE_MAX` 20, [ADR 0016](../docs/adr/0016-shared-run-queue-and-credit-reservation.md)) |

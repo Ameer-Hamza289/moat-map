@@ -138,9 +138,16 @@ describe('heuristicRoute is conservative (a classifier outage must not start pai
   });
 });
 
+describe('retry words', () => {
+  it('never routes "continue" to a company run', () => {
+    for (const t of ['continue', 'Try again!', 'resume', 'go on']) expect(ruleRoute(t)).toMatchObject({ route: 'chat', chat: 'retry' });
+    expect(ruleRoute('continue.dev')?.route).toBe('url');
+  });
+});
+
 describe('chatReply', () => {
   it('always gives an example to start from', () => {
-    for (const k of ['greeting', 'thanks', 'help', 'junk', 'offtopic', 'no_brief'] as const) expect(chatReply(k)).toContain('cal.com');
+    for (const k of ['greeting', 'thanks', 'help', 'junk', 'offtopic', 'no_brief', 'retry'] as const) expect(chatReply(k)).toContain('cal.com');
   });
 });
 

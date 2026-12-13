@@ -10,7 +10,7 @@ import type { StrategyFinal } from '@/lib/strategy';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
 import { connectNotion, NOTION_ENABLED } from './analyze/notion-client';
-import { briefOf, buildFollowUpGoal, httpError, latestReport, sinceLastVisit, subjectOf, type Turn, type TurnKind } from './analyze/chat';
+import { briefOf, buildFollowUpGoal, httpError, latestReport, sinceLastVisit, subjectOf, wantsRetry, type Competitor, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
@@ -33,13 +33,43 @@ const box = `rounded-2xl border ${rule} bg-white shadow-[0_1px_0_rgba(11,58,94,.
 const SAVE_EVERY_MS = 5000; // while a run is going
 const saveable = (turns: Turn[]) => turns.map(({ running, ...t }) => t);
 // A turn saved mid-run whose page was closed: reopen it as stopped, so Try again resumes it.
-const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error) }));
+const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error && !t.review) }));
+
+// The start box's placeholder types these out one at a time: a site alone, a site with a note, a description alone.
+const EXAMPLES = [
+  'cal.com',
+  'linear.app — we sell to engineering teams of 10 to 200 people',
+  'A design agency for UI, game art, posters and logos, working with indie studios',
+];
+const START_HINT = ''; // the line above the box already says what to enter
+
+/** Typewriter placeholder: types an example, holds it, deletes it, moves to the next. Static with reduced motion. */
+function useTypedPlaceholder(active: boolean): string {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    if (!active || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let i = 0, n = 0, deleting = false, timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      const full = EXAMPLES[i];
+      n += deleting ? -1 : 1;
+      setText(full.slice(0, n));
+      let wait = deleting ? 18 : 45 + Math.random() * 40; // uneven, like real typing
+      if (!deleting && n === full.length) { deleting = true; wait = 1800; }
+      else if (deleting && n === 0) { deleting = false; i = (i + 1) % EXAMPLES.length; wait = 400; }
+      timer = setTimeout(tick, wait);
+    };
+    timer = setTimeout(tick, 600);
+    return () => clearTimeout(timer);
+  }, [active]);
+  return active && text ? text : START_HINT;
+}
 
 export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup }: {
   hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string;
 }) {
   const [q, setQ] = useState(''); // the message being typed
   const [turns, setTurns] = useState<Turn[]>(() => reopen(initialTurns));
+  const typed = useTypedPlaceholder(!turns.length && !q);
   const idRef = useRef(chatId); // this chat's id; set on first save for a new chat
   const dirty = useRef(false); // a turn ran since the last save
   const turnsRef = useRef(turns);
@@ -165,6 +195,8 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   function send(text: string) {
     const kind: TurnKind = turns.length ? 'followup' : 'strategy';
     if (!text.trim() || running) return;
+    const last = turns[turns.length - 1];
+    if (last && (last.error || last.stopped || last.review) && wantsRetry(text)) { setQ(''); retry(last.id, last.review); return; }
     const t: Turn = {
       id: crypto.randomUUID(), kind, text: text.trim(),
       steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false,
@@ -176,27 +208,28 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   }
 
   // Try again: replay the turn in place; a follow-up's goal is rebuilt from the turns before it.
-  function retry(id: string) {
+  // Also continues a run paused for competitor review, with the user's list.
+  function retry(id: string, competitors?: Competitor[]) {
     const i = turns.findIndex((t) => t.id === id);
     if (i < 0 || running) return;
     const old = turns[i];
     // A failed strategy run resumes from its checkpoint: keep the finished steps and credits, drop the unfinished ones.
     const kept = old.resume ? old.steps.filter((s) => s.kind !== 'tool' || s.summary) : [];
-    const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0,
+    const t: Turn = { ...old, review: undefined, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0,
       // A resumed run keeps its clock, so "Worked for" counts the whole run, not just the last attempt.
       startedAt: Date.now() - (old.resume ? old.elapsedMs : 0), elapsedMs: old.resume ? old.elapsedMs : 0, running: true, collapsed: false };
     patch(id, () => t);
     dirty.current = true;
-    stream(t, turns.slice(0, i));
+    stream(t, turns.slice(0, i), competitors);
   }
 
-  async function stream(t: Turn, before: Turn[]) {
+  async function stream(t: Turn, before: Turn[], competitors?: Competitor[]) {
     // A follow-up in a strategy chat is routed on the server: answered from the brief when it can be, small talk costs nothing.
     const [url, body] = t.kind === 'followup' && before[0]?.kind === 'strategy'
       ? ['/api/strategy', { startup: t.text, brief: briefOf(before), goal: buildFollowUpGoal(before, t.text) }]
       : t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
-      : [ENDPOINT[t.kind as keyof typeof ENDPOINT], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
+      : [ENDPOINT[t.kind as keyof typeof ENDPOINT], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text, competitors } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
     const ac = new AbortController();
     abortRef.current = ac;
@@ -236,7 +269,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     } finally {
       patch(t.id, (x) => ({
         ...x, running: false, elapsedMs: Date.now() - x.startedAt,
-        error: x.error ?? (x.final || x.stopped ? null : 'The run ended before an answer. Try again.'),
+        error: x.error ?? (x.final || x.stopped || x.review ? null : 'The run ended before an answer. Try again.'),
       }));
     }
   }
@@ -262,6 +295,9 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       case 'error':
         // publicError drops vendor names and the API resume hint; Try again resumes a strategy run from its checkpoint.
         patch(id, (t) => ({ ...t, error: publicError(e.message), resume: (e as any).runId ?? t.resume }));
+        break;
+      case 'competitors': // paused: the user confirms the list (CompetitorReview), then the run resumes from here
+        patch(id, (t) => ({ ...t, resume: e.runId, review: e.list }));
         break;
       case 'queued': // waiting for a free slot: one status line, replaced as the place in line changes, gone once it starts
         patch(id, (t) => ({
@@ -366,19 +402,16 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
         ref={qRef} rows={turns.length ? 1 : 2} value={q} maxLength={MAX_Q} readOnly={running} aria-disabled={running} // not disabled: keeps focus while a turn runs
         onChange={(ev) => setQ(ev.target.value)}
         onKeyDown={(ev) => { if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing) { ev.preventDefault(); send(q); } }}
-        placeholder={turns.length ? 'Ask a follow-up…' : 'Paste your website, or describe your business in a sentence or two'}
+        placeholder={turns.length ? 'Ask a follow-up…' : typed}
         aria-label={turns.length ? 'Ask a follow-up' : 'Your website, or a description of your business'} autoFocus
         className="block max-h-[200px] w-full resize-none overflow-y-auto bg-transparent px-5 pt-4 pb-1 text-[16px] leading-7 outline-none placeholder:text-[#0A1F33]/35 aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
       />
       <div className="flex items-center justify-end gap-3 pr-2.5 pb-2.5 pl-5">
-        {!q.trim() && !running && !turns.length && ( // why Send is greyed out
-          <span id="send-hint" className={`mr-auto text-xs ${muted}`}>Type a website or a sentence about your business to start</span>
-        )}
         {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
         {running ? (
           <button type="button" onClick={() => abortRef.current?.abort()} aria-label="Stop" title="Stop" className={roundBtn}><SquareIcon className="size-3.5 fill-current" /></button>
         ) : (
-          <button type="submit" disabled={!q.trim()} aria-label="Send" aria-describedby={!q.trim() && !turns.length ? 'send-hint' : undefined} title={q.trim() ? 'Send' : 'Type a message first'} className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
+          <button type="submit" disabled={!q.trim()} aria-label="Send" title={q.trim() ? 'Send' : 'Type a message first'} className={roundBtn}><ArrowUpIcon className="size-[18px]" strokeWidth={2.5} /></button>
         )}
       </div>
     </form>
@@ -387,15 +420,10 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   if (!turns.length) return (
     <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
       <div className="text-center">
-        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Which business should we look at?</h1>
-        <p className={`mx-auto mt-2.5 max-w-[540px] ${muted}`}>Send a website, or tell me what you sell and who buys it. I’ll research your market, find the gaps and what customers want, and give you a ranked, cited growth plan.</p>
+        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Where can you win?</h1>
+        <p className={`mt-2.5 ${muted}`}>Tell us about your business. We’ll research your competition and find the gaps worth taking.</p>
       </div>
       {composer}
-      <ul className={`flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-[13px] ${muted}`}>
-        {['Software, online shops and local services', 'Competitors from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
-          <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="size-1 rounded-full bg-[#1D9BF0]" />{s}</li>
-        ))}
-      </ul>
     </section>
   );
 
@@ -424,7 +452,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       <div className={`flex-1 pt-6 pb-10 ${view === 'chat' ? '' : 'hidden'}`}>
         <Thread
           turns={turns} hasLlm={hasLlm}
-          onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
+          onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={(id) => retry(id)} onConfirm={retry}
           onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={NOTION_ENABLED ? sendToNotion : undefined} notion={notion}
           tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
           outreachId={outreachTurn?.id ?? null} outreach={outreach}

@@ -8,7 +8,8 @@ import { Sources, SourcesContent, SourcesTrigger, Source } from '@/components/ai
 import Brief from './Brief';
 import RunView, { count } from './RunView';
 import { deriveRun } from './run-view';
-import type { Turn } from './chat';
+import type { Competitor, Turn } from './chat';
+import CompetitorReview from './CompetitorReview';
 
 const mono = 'font-[family-name:var(--font-mono)]';
 const rule = 'border-[#0B3A5E]/10';
@@ -45,9 +46,10 @@ export function reportOf(t: Turn, tab: number): Report | null {
   return { company: f.meta?.company ?? t.text, text: f.text, sources: f.sources ?? [] };
 }
 
-export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null, onNotion, notion = null }: {
+export default function Thread({ turns, hasLlm, onToggle, onRetry, onConfirm, onCopy = () => {}, onDownload = () => {}, copiedId = null, tab = 0, onTab = () => {}, outreachId = null, outreach = null, onNotion, notion = null }: {
   onNotion?(t: Turn, text: string): void; notion?: NotionState | null;
   turns: Turn[]; hasLlm: boolean; onToggle(id: string): void; onRetry(id: string): void;
+  onConfirm?(id: string, competitors: Competitor[]): void; // continue a run paused for competitor review
   onCopy?(t: Turn, text: string): void; onDownload?(t: Turn, text: string): void; copiedId?: string | null;
   tab?: number; onTab?(i: number): void; // compare tabs (only a first turn can be a compare)
   outreachId?: string | null; outreach?: ReactNode; // the outreach panel, beside this turn's report
@@ -119,6 +121,10 @@ export default function Thread({ turns, hasLlm, onToggle, onRetry, onCopy = () =
                 </div>
                 {side}
               </div>
+            )}
+
+            {t.review && !t.running && !f && (
+              <CompetitorReview found={t.review} disabled={turns.some((x) => x.running)} onConfirm={(l) => onConfirm?.(t.id, l)} />
             )}
 
             {t.stopped && !t.running && !f && (
