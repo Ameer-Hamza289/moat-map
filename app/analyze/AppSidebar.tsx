@@ -14,11 +14,23 @@ import type { ChatSummary } from '@/lib/db';
 import FeedbackDialog from './FeedbackDialog';
 import SettingsDialog, { initials, type User } from './SettingsDialog';
 
+/** Tells apart chats with the same title: the date, or the time when another one is from the same day. Null if the title is unique. */
+export function dupLabel(c: ChatSummary, all: ChatSummary[]): string | null {
+  const twins = all.filter((d) => d !== c && d.title === c.title);
+  if (!twins.length) return null;
+  const d = new Date(c.updatedAt);
+  return twins.some((t) => new Date(t.updatedAt).toDateString() === d.toDateString())
+    ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 export default function AppSidebar({ appName, user, chats: initial }: { appName: string; user: User; chats: ChatSummary[] }) {
   const path = usePathname();
   const [settings, setSettings] = useState(false);
   const [feedback, setFeedback] = useState(false);
   const [chats, setChats] = useState(initial);
+  const [local, setLocal] = useState(false); // times are formatted in the browser's zone, after hydration (the server's is UTC)
+  useEffect(() => setLocal(true), []);
   const [usage, setUsage] = useState<{ left: number; limit: number } | null>(null);
   useEffect(() => setChats(initial), [initial]);
   // A chat was saved (ResearchApp): reload the list and the credits left, without re-rendering the page under it.
@@ -57,13 +69,17 @@ export default function AppSidebar({ appName, user, chats: initial }: { appName:
           <SidebarGroupContent>
             <SidebarMenu>
               {chats.length === 0 && <p className="px-2 py-1.5 text-xs text-sidebar-foreground/60">Your analyses will show up here.</p>}
-              {chats.map((c) => (
+              {chats.map((c) => {
+                // Two chats with the same name (the same business run twice): the date tells them apart, kept out of the truncation.
+                const when = local ? dupLabel(c, chats) : null;
+                return (
                 <SidebarMenuItem key={c.id}>
-                  <SidebarMenuButton render={<Link href={`/analyze/${c.id}`} />} isActive={path === `/analyze/${c.id}`} title={c.title}>
-                    <MessageSquareIcon /><span className="truncate">{c.title}</span>
+                  <SidebarMenuButton render={<Link href={`/analyze/${c.id}`} />} isActive={path === `/analyze/${c.id}`} title={when ? `${c.title} · ${new Date(c.updatedAt).toLocaleString()}` : c.title}>
+                    <MessageSquareIcon /><span className="truncate">{c.title}</span>{when && <span className="ml-auto shrink-0 text-xs text-sidebar-foreground/50">{when}</span>}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              ))}
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

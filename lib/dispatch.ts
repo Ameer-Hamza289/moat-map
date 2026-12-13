@@ -33,13 +33,13 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
       return;
     case 'url':
       // "our site is posthog.com, we sell to startups...": read the site, and keep the founder's words as context.
-      yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits, ...(r.target && r.target !== text && { context: text }) });
+      yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits, review: true, ...(r.target && r.target !== text && { context: text }) });
       return;
     case 'company':
-      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits });
+      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, review: true });
       return;
     case 'description':
-      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, description: true });
+      yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, description: true, review: true });
       return;
     case 'followup':
       yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits, owner: opts.owner });

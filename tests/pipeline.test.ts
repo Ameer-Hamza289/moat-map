@@ -70,6 +70,32 @@ describe('runStrategy (mock Olostep, no LLM)', () => {
     vi.unstubAllEnvs();
   });
 
+  it('pauses for the user to review competitors, then researches the confirmed list', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'strategy-'));
+    vi.resetModules();
+    vi.stubEnv('OLOSTEP_MOCK', '1');
+    vi.stubEnv('LLM_PROVIDER', 'none');
+    vi.stubEnv('STRATEGY_DATA_DIR', dir);
+    vi.stubEnv('RUNS_DIR', dir);
+    const { runStrategy } = await import('../lib/strategy');
+
+    const first: any[] = [];
+    for await (const e of runStrategy('https://me.example', { review: true, track: false })) first.push(e);
+    const paused = first.at(-1);
+    expect(paused.type).toBe('competitors');
+    expect(paused.list.length).toBeGreaterThan(0);
+    expect(first.some((e) => e.name === 'research_competitor')).toBe(false); // nothing spent on them yet
+
+    const second: any[] = [];
+    const mine = [{ name: 'Rival One', website: 'rival-one.example' }, { name: 'Rival Two', website: 'https://rival-two.example' }];
+    for await (const e of runStrategy('', { resume: paused.runId, competitors: mine, track: false })) second.push(e);
+    const calls = second.filter((e) => e.type === 'tool_call');
+    expect(calls.some((e) => e.name === 'find_competitors')).toBe(false);
+    expect(calls.filter((e) => e.name === 'research_competitor').map((e) => e.input.url)).toEqual(['https://rival-one.example', 'https://rival-two.example']);
+    expect(second.at(-1).type).toBe('final');
+    vi.unstubAllEnvs();
+  });
+
   it('runs LLM stages on Olostep when every LLM provider is down', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'strategy-'));
     vi.resetModules();

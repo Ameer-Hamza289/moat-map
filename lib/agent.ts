@@ -32,7 +32,9 @@ export type AgentEvent =
   | { type: 'tool_result'; id: string; name: string; summary: string; credits: number; ok: boolean }
   | { type: 'final'; text: string; sources: string[]; credits: number; steps: number; update?: import('./followup').PlanUpdate }
   | { type: 'error'; message: string }
-  | { type: 'run'; runId: string }; // strategy runs: the id to resume from
+  | { type: 'run'; runId: string } // strategy runs: the id to resume from
+  // A strategy run paused for the user to confirm, edit or add competitors; resume it with { resume: runId, competitors }.
+  | { type: 'competitors'; runId: string; list: { name: string; website: string; why?: string }[] };
 
 export type AgentOptions = {
   llm?: LLM;

@@ -15,7 +15,7 @@ import { sanitizeUntrusted } from './guard';
 export type Route = 'url' | 'company' | 'description' | 'followup' | 'chat';
 /** What a follow-up needs: the saved brief only, a plan for one idea (LLM only), or fresh web research (credits). */
 export type FollowNeed = 'brief' | 'plan' | 'web';
-export type ChatKind = 'greeting' | 'thanks' | 'help' | 'junk' | 'offtopic' | 'no_brief';
+export type ChatKind = 'greeting' | 'thanks' | 'help' | 'junk' | 'offtopic' | 'no_brief' | 'retry';
 
 export type Routed = {
   route: Route;
@@ -46,6 +46,8 @@ const COMMON_NOT_TLD = /\.(js|ts|py|md|txt|json|png|jpg|pdf|exe)$/i;
 const GREETING = /^(hi+|hey+|hello+|hiya|yo|sup|salam|assalam[ou]? ?alaikum|aoa|good (morning|afternoon|evening|night)|howdy|greetings|what'?s up|how are (you|u)( doing)?|how'?s it going)\b[\s!.?,]*(there|claude|bot|team)?[\s!.?]*$/i;
 const THANKS = /^(thanks?( you)?|thx|ty|cheers|great|nice|cool|awesome|ok(ay)?|k|got it|perfect|bye|goodbye|see (you|ya))[\s!.?]*$/i;
 const HELP = /^(help|\?+|what can you do|what do you do|who are you|what is this|how does (this|it) work|how do i (use|start)( this)?|start|menu)[\s!.?]*$/i;
+// "continue" after a failed run means Try again, never a company called Continue (continue.dev).
+export const RETRY = /^(continue|cont|retry|try again|again|resume|go on|carry on|keep going|proceed|redo|re-?run|restart|start again)[\s!.?]*$/i;
 const PLAN_IDEA = /\b(plan|roadmap|implement|build|break down|execute)\b[^?\n]{0,40}?\bidea\s*(?:#|no\.?|number)?\s*(\d{1,2})\b|\bidea\s*(?:#|no\.?|number)?\s*(\d{1,2})\b[^?\n]{0,40}?\b(plan|roadmap)\b/i;
 
 /** Free layer. Returns a decision, or null when the text needs the classifier. */
@@ -59,6 +61,7 @@ export function ruleRoute(input: string, ctx: RouteContext = {}): Routed | null 
 
   if (GREETING.test(text)) return { route: 'chat', by: 'rule', reason: 'greeting', chat: 'greeting' };
   if (THANKS.test(text)) return { route: 'chat', by: 'rule', reason: 'thanks or acknowledgement', chat: 'thanks' };
+  if (RETRY.test(text)) return { route: 'chat', by: 'rule', reason: 'asks to retry', chat: 'retry' };
   if (HELP.test(text)) return { route: 'chat', by: 'rule', reason: 'asks what this does', chat: 'help' };
   if (isGibberish(text)) return { route: 'chat', by: 'rule', reason: 'looks like keyboard mash', chat: 'junk' };
 
@@ -204,6 +207,7 @@ export function chatReply(kind: ChatKind = 'help'): string {
     case 'thanks': return `You're welcome! When you're ready for another one, send me a startup. ${EXAMPLES}`;
     case 'junk': return `I couldn't make sense of that one. I analyze startups: competitors, customer complaints, gaps and implementation plans. ${EXAMPLES}`;
     case 'offtopic': return `That's outside what I do. I analyze startups: competitors, customer complaints, gaps and implementation plans. ${EXAMPLES}`;
+    case 'retry': return `To pick a failed run back up, press **Try again** under it: finished steps are reused, not paid for twice. Or start over with a startup. ${EXAMPLES}`;
     case 'no_brief': return `There's no brief to work from yet. Start with your startup and I'll build one, then you can ask follow-ups like "go deeper on pricing" or "plan idea 2". ${EXAMPLES}`;
     default: return `I turn a startup into a strategy brief: competitors, what customers complain about, ranked ideas and implementation plans. ${EXAMPLES}`;
   }

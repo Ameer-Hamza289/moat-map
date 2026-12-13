@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { ArrowUpIcon, SquareIcon } from 'lucide-react';
+import { ArrowUpIcon, ListOrderedIcon, MessageSquareWarningIcon, SquareIcon, UsersIcon } from 'lucide-react';
 import type { AgentEvent } from '@/lib/agent';
 import Thread, { reportOf } from './analyze/Thread';
 import ActionItems from './analyze/ActionItems';
@@ -10,7 +10,7 @@ import type { StrategyFinal } from '@/lib/strategy';
 import { publicError } from './analyze/run-view';
 import type { NotionState } from './analyze/Thread';
 import { connectNotion, NOTION_ENABLED } from './analyze/notion-client';
-import { briefOf, buildFollowUpGoal, httpError, latestReport, sinceLastVisit, subjectOf, type Turn, type TurnKind } from './analyze/chat';
+import { briefOf, buildFollowUpGoal, httpError, latestReport, sinceLastVisit, subjectOf, wantsRetry, type Competitor, type Turn, type TurnKind } from './analyze/chat';
 
 type Email = { subject: string; body: string; writer: string; credits: number };
 
@@ -32,7 +32,7 @@ const box = `rounded-2xl border ${rule} bg-white shadow-[0_1px_0_rgba(11,58,94,.
 const SAVE_EVERY_MS = 5000; // while a run is going
 const saveable = (turns: Turn[]) => turns.map(({ running, ...t }) => t);
 // A turn saved mid-run whose page was closed: reopen it as stopped, so Try again resumes it.
-const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error) }));
+const reopen = (turns: Turn[]) => turns.map((t) => ({ ...t, running: false, stopped: t.stopped || (!t.final && !t.error && !t.review) }));
 
 export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initialStartup }: {
   hasLlm: boolean; chatId?: string; initialTurns?: Turn[]; initialStartup?: string;
@@ -164,6 +164,8 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   function send(text: string) {
     const kind: TurnKind = turns.length ? 'followup' : 'strategy';
     if (!text.trim() || running) return;
+    const last = turns[turns.length - 1];
+    if (last && (last.error || last.stopped || last.review) && wantsRetry(text)) { setQ(''); retry(last.id, last.review); return; }
     const t: Turn = {
       id: crypto.randomUUID(), kind, text: text.trim(),
       steps: [], final: null, error: null, credits: 0, startedAt: Date.now(), elapsedMs: 0, running: true, collapsed: false,
@@ -175,27 +177,28 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   }
 
   // Try again: replay the turn in place; a follow-up's goal is rebuilt from the turns before it.
-  function retry(id: string) {
+  // Also continues a run paused for competitor review, with the user's list.
+  function retry(id: string, competitors?: Competitor[]) {
     const i = turns.findIndex((t) => t.id === id);
     if (i < 0 || running) return;
     const old = turns[i];
     // A failed strategy run resumes from its checkpoint: keep the finished steps and credits, drop the unfinished ones.
     const kept = old.resume ? old.steps.filter((s) => s.kind !== 'tool' || s.summary) : [];
-    const t: Turn = { ...old, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0,
+    const t: Turn = { ...old, review: undefined, stopped: false, steps: kept, final: null, error: null, credits: old.resume ? old.credits : 0,
       // A resumed run keeps its clock, so "Worked for" counts the whole run, not just the last attempt.
       startedAt: Date.now() - (old.resume ? old.elapsedMs : 0), elapsedMs: old.resume ? old.elapsedMs : 0, running: true, collapsed: false };
     patch(id, () => t);
     dirty.current = true;
-    stream(t, turns.slice(0, i));
+    stream(t, turns.slice(0, i), competitors);
   }
 
-  async function stream(t: Turn, before: Turn[]) {
+  async function stream(t: Turn, before: Turn[], competitors?: Competitor[]) {
     // A follow-up in a strategy chat is routed on the server: answered from the brief when it can be, small talk costs nothing.
     const [url, body] = t.kind === 'followup' && before[0]?.kind === 'strategy'
       ? ['/api/strategy', { startup: t.text, brief: briefOf(before), goal: buildFollowUpGoal(before, t.text) }]
       : t.kind === 'followup'
       ? ['/api/agent', { goal: buildFollowUpGoal(before, t.text) }]
-      : [ENDPOINT[t.kind as keyof typeof ENDPOINT], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text } : { startup: t.text }) : { company: t.text }];
+      : [ENDPOINT[t.kind as keyof typeof ENDPOINT], t.kind === 'compare' ? { a: t.text, b: t.b } : t.kind === 'strategy' ? (t.resume ? { resume: t.resume, startup: t.text, competitors } : { startup: t.text }) : { company: t.text }];
     if (t.kind !== 'followup') { setEmail(null); setEmailError(null); setTab(0); }
     const ac = new AbortController();
     abortRef.current = ac;
@@ -224,7 +227,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
     } finally {
       patch(t.id, (x) => ({
         ...x, running: false, elapsedMs: Date.now() - x.startedAt,
-        error: x.error ?? (x.final || x.stopped ? null : 'The run ended before an answer. Try again.'),
+        error: x.error ?? (x.final || x.stopped || x.review ? null : 'The run ended before an answer. Try again.'),
       }));
     }
   }
@@ -250,6 +253,9 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       case 'error':
         // publicError drops vendor names and the API resume hint; Try again resumes a strategy run from its checkpoint.
         patch(id, (t) => ({ ...t, error: publicError(e.message), resume: (e as any).runId ?? t.resume }));
+        break;
+      case 'competitors': // paused: the user confirms the list (CompetitorReview), then the run resumes from here
+        patch(id, (t) => ({ ...t, resume: e.runId, review: e.list }));
         break;
       case 'run': // a strategy run's id, so Try again can resume it even after the page was closed
         patch(id, (t) => ({ ...t, resume: e.runId }));
@@ -351,7 +357,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       />
       <div className="flex items-center justify-end gap-3 pr-2.5 pb-2.5 pl-5">
         {!q.trim() && !running && !turns.length && ( // why Send is greyed out
-          <span id="send-hint" className={`mr-auto text-xs ${muted}`}>Type a website or a sentence about your business to start</span>
+          <span id="send-hint" className={`mr-auto text-xs ${muted}`}>Press Enter to start · Shift + Enter for a new line</span>
         )}
         {q.length > MAX_Q - 200 && <span className={`${mono} text-xs ${muted}`}>{q.length}/{MAX_Q}</span>}
         {running ? (
@@ -364,17 +370,36 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
   );
 
   if (!turns.length) return (
-    <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-6">
+    <section className="mx-auto flex min-h-[70vh] max-w-[720px] flex-col justify-center gap-7">
       <div className="text-center">
-        <h1 className={`${display} text-[34px] leading-tight font-bold sm:text-[40px]`}>Which business should we look at?</h1>
-        <p className={`mx-auto mt-2.5 max-w-[540px] ${muted}`}>Send a website, or tell me what you sell and who buys it. I’ll research your market, find the gaps and what customers want, and give you a ranked, cited growth plan.</p>
+        <p className="text-xs font-semibold tracking-[0.14em] text-[#1D9BF0] uppercase">Competitive strategy analysis</p>
+        <h1 className={`${display} mt-3 text-[34px] leading-tight font-bold sm:text-[40px]`}>See where your business can win</h1>
+        <p className={`mx-auto mt-3 max-w-[560px] text-[15px] leading-relaxed ${muted}`}>Enter your website or a short description of what you sell and who buys it. You get a cited brief on your competitors, what their customers complain about, and a ranked plan of what to do next.</p>
       </div>
-      {composer}
-      <ul className={`flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-[13px] ${muted}`}>
-        {['Software, online shops and local services', 'Competitors from your own market', 'Picks up where it stopped if a step fails', 'About 2–4 minutes · ~120 credits'].map((s) => (
-          <li key={s} className="flex items-center gap-1.5"><span aria-hidden className="size-1 rounded-full bg-[#1D9BF0]" />{s}</li>
+      <div>
+        {composer}
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[13px]">
+          <span className={muted}>Try:</span>
+          {['cal.com', 'A design agency for UI, game art, posters and logos'].map((ex) => (
+            <button key={ex} type="button" onClick={() => { setQ(ex); qRef.current?.focus(); }}
+              className={`rounded-full border ${rule} bg-white px-3 py-1 text-[#0A1F33]/75 hover:border-[#1D9BF0]/40 hover:text-[#0A1F33] ${focus}`}>{ex}</button>
+          ))}
+        </div>
+      </div>
+      <ul className={`grid gap-px overflow-hidden rounded-xl border ${rule} bg-[#0B3A5E]/10 sm:grid-cols-3`}>
+        {([
+          [UsersIcon, 'Competitors', 'The closest rivals in your market: positioning, pricing, strengths and weaknesses.'],
+          [MessageSquareWarningIcon, 'Customer pain', 'Complaints from reviews and forums, each linked to its source.'],
+          [ListOrderedIcon, 'Ranked plan', 'Gaps and ideas scored by impact and effort, with step-by-step plans.'],
+        ] as const).map(([Icon, title, body]) => (
+          <li key={title} className="bg-white/70 p-4">
+            <Icon aria-hidden className="size-4 text-[#1D9BF0]" />
+            <p className="mt-2 text-sm font-semibold text-[#0A1F33]">{title}</p>
+            <p className={`mt-1 text-[13px] leading-snug ${muted}`}>{body}</p>
+          </li>
         ))}
       </ul>
+      <p className={`text-center text-xs ${muted}`}>Takes 2–4 minutes and about 120 credits. If a step fails, the run resumes where it stopped.</p>
     </section>
   );
 
@@ -403,7 +428,7 @@ export default function ResearchApp({ hasLlm, chatId, initialTurns = [], initial
       <div className={`flex-1 pt-6 pb-10 ${view === 'chat' ? '' : 'hidden'}`}>
         <Thread
           turns={turns} hasLlm={hasLlm}
-          onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={retry}
+          onToggle={(id) => patch(id, (t) => ({ ...t, collapsed: !t.collapsed }))} onRetry={(id) => retry(id)} onConfirm={retry}
           onCopy={copyReport} onDownload={download} copiedId={copiedId} onNotion={NOTION_ENABLED ? sendToNotion : undefined} notion={notion}
           tab={tab} onTab={(i) => { setTab(i); setEmail(null); setEmailError(null); }}
           outreachId={outreachTurn?.id ?? null} outreach={outreach}
