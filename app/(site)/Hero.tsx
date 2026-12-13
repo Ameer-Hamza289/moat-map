@@ -33,7 +33,7 @@ const HERO_CSS = `
 const TICKER = ['reddit.com/r/SaaS', 'g2.com/reviews', 'rival-b.com/pricing', 'news.ycombinator.com', 'trustpilot.com', 'rival-a.com/changelog'];
 
 const BEFORE = ['Find', 'where', 'your', 'rivals’', 'customers', 'are'];
-const AFTER = ['Build', 'that.'];
+const AFTER = ['Win', 'them', 'over.'];
 const wordDelay = (i: number) => ({ animationDelay: `${200 + i * 40}ms` });
 
 /** "https://www.Acme.com/pricing?x" → "acme.com" */
@@ -83,7 +83,7 @@ export default function Hero() {
         <div className="mx-auto flex max-w-3xl flex-col items-center text-center">
           <p className={`hero-rise ${mono} mb-5 inline-flex items-center gap-2 rounded-full bg-white/70 px-3 py-1 text-xs text-[#0B3A5E] ring-1 ring-[#0B3A5E]/10`} style={{ animationDelay: '100ms' }}>
             <span className="relative flex size-1.5"><span className="absolute inset-0 animate-ping rounded-full bg-[#1D9BF0] opacity-60 motion-reduce:hidden" /><span className="size-1.5 rounded-full bg-[#1D9BF0]" /></span>
-            Live web research · every claim cited
+            AI competitive research · every claim cited
           </p>
 
           <h1 className={`${display} text-5xl leading-[1.04] font-semibold sm:text-6xl lg:text-[4.25rem]`}>
@@ -97,6 +97,10 @@ export default function Hero() {
             <span className="hero-word" style={wordDelay(BEFORE.length)}>.</span>{' '}
             {AFTER.map((w, i) => <span key={w}><span className="hero-word text-[#0A1F33]/35" style={wordDelay(BEFORE.length + 1 + i)}>{w}</span>{' '}</span>)}
           </h1>
+
+          <p className="hero-rise mt-6 max-w-2xl text-lg leading-relaxed text-[#0A1F33]/65" style={{ animationDelay: '600ms' }}>
+            MoatMap reads your site, identifies your closest competitors and analyzes what their customers say in forums and reviews. You get a cited brief with market gaps, ranked opportunities and a first-week plan.
+          </p>
 
           {/* One card: a website or a short description */}
           <form onSubmit={submit} className="hero-rise mt-10 w-full max-w-xl rounded-2xl bg-white/80 p-2 text-left shadow-[0_24px_50px_-24px_rgba(11,58,94,0.45)] ring-1 ring-[#0B3A5E]/10 backdrop-blur" style={{ animationDelay: '650ms' }}>
@@ -123,6 +127,9 @@ export default function Hero() {
               </button>
             </div>
           </form>
+          <p className="hero-rise mt-3 text-xs text-[#0A1F33]/50" style={{ animationDelay: '700ms' }}>
+            A URL or a one-line description is enough · Sign-in required · Ready in 2–4 minutes
+          </p>
 
           {/* Below xl the floating pages are hidden: a ticker of what gets crawled instead */}
           <div aria-hidden className="hero-rise mt-6 w-full max-w-xl overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_15%,#000_85%,transparent)] xl:hidden" style={{ animationDelay: '800ms' }}>

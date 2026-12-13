@@ -43,7 +43,10 @@ export default function Nav({ name }: { name: string }) {
             </a>
           ))}
         </nav>
+        <div className="flex items-center gap-1">
+        <a href="/login" className="rounded-lg px-3 py-1.5 text-sm text-[#0A1F33]/65 transition-colors hover:text-[#0A1F33]">Sign in</a>
         <a href="/analyze" className="rounded-xl bg-[#0B3A5E] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#0A2F4D]">Get started</a>
+        </div>
       </div>
     </header>
   );

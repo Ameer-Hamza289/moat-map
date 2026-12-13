@@ -45,12 +45,13 @@ const STEPS = ['Site map', 'Page reads', 'Web search', 'Forums and reviews', 'Ci
 
 
 const FAQ = [
-  ['How does it work?', 'It reads your site, or works from your description if you have none, finds your closest competitors in the same market, and pulls forum and review threads with their full text. The brief is written only from those pages, so every claim links to its source.'],
-  ['Is it only for software?', 'No. It works for online shops and local services too, and looks for rivals selling to the same customers, in the same country when you sell locally. News sites, directories and marketplaces are left out.'],
-  ['How much does a run cost?', 'About 120 credits for a full strategy run, with a hard cap of 250. The app shows the running total as it works.'],
-  ['What data does it read?', 'Public pages only: your site, your competitors’ sites, and public forum and review pages. No logins, no private data.'],
-  ['Is anything saved?', 'The last run for each site is kept on the server, so the next run can show what changed: new launches, price moves and new complaints.'],
-  ['How long does it take?', 'Two to four minutes. You can watch each step as it happens and stop at any time. If a step fails, Try again picks up where it stopped instead of starting over.'],
+  ['How does it work?', 'MoatMap reads your website (or works from your description if you do not have one), identifies your closest competitors in the same market, and collects the full text of relevant forum and review threads. The brief is written only from those pages, so every claim links to its source.'],
+  ['Is it only for software companies?', 'No. It works equally well for online stores and local service businesses. It looks for competitors selling to the same customers, within the same country when you sell locally, and excludes news sites, directories and marketplaces.'],
+  ['How much does a run cost?', 'A full strategy run uses about 120 credits and is capped at 250, so costs never run away. Credits measure the web requests a run makes, such as page reads and searches, and the running total is shown live.'],
+  ['Do I need an account?', 'Yes. You sign in before your first run so usage is tracked against your account. Browsing this page needs no account.'],
+  ['What data does it use?', 'Public pages only: your website, your competitors’ websites, and public forum and review pages. It never logs in anywhere and never reads private data.'],
+  ['Is anything stored?', 'The most recent run for each site is kept on the server so the next run can highlight what changed: new launches, pricing moves and new complaints.'],
+  ['How long does it take?', 'Typically two to four minutes. You can follow each step live and stop at any time. If a step fails, Try again resumes from where it stopped rather than starting over.'],
 ] as const;
 
 const FOOTER = [
@@ -89,33 +90,33 @@ export default function Landing() {
 
       {/* Before / after */}
       <section className="mx-auto max-w-6xl px-5 py-24">
-        <Heading eyebrow="Why it exists" title="Six tabs of research, or one run?" sub="The same answer, without the afternoon of copying." />
+        <Heading eyebrow="The problem" title="Competitor research usually takes an afternoon." sub="One run delivers the same answer, with every source attached." />
         <BeforeAfter />
       </section>
 
       {/* How it works */}
       <section id="how" className="scroll-mt-24 bg-white py-24">
         <div className="mx-auto max-w-6xl px-5">
-          <Heading eyebrow="How it works" title="Every finding comes from a real web call." sub="Here is one run, call by call." />
+          <Heading eyebrow="How it works" title="Every finding is traced to a live web request." sub="Here is a sample run, step by step." />
           <RunLog />
         </div>
       </section>
 
       {/* What you get: mini versions of the real brief */}
       <section id="output" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-24">
-        <Heading eyebrow="What you get" title="A brief you can act on Monday." sub="Every part of it, shown here in miniature." />
+        <Heading eyebrow="What you get" title="A brief your team can act on this week." sub="Each section of the report, previewed below." />
         <div className="mt-12 grid gap-4 md:grid-cols-6">
           {/* Ranked ideas */}
           <Reveal className="rounded-2xl bg-[#0B3A5E] p-6 text-white md:col-span-3">
             <p className={`${mono} text-[11px] uppercase tracking-wider text-[#7CC8F5]`}>Ranked ideas</p>
-            <h3 className={`${display} mt-2 text-xl font-semibold`}>The first thing to build is obvious.</h3>
+            <h3 className={`${display} mt-2 text-xl font-semibold`}>Know exactly what to prioritize first.</h3>
             <RankedIdeas />
           </Reveal>
 
           {/* Plan */}
           <Reveal delay={0.1} className={`${card} bg-[#F8FCFF] p-6 md:col-span-3`}>
             <p className={label}>Implementation plan</p>
-            <h3 className={`${display} mt-2 text-xl font-semibold`}>Phases, blockers, and a first week.</h3>
+            <h3 className={`${display} mt-2 text-xl font-semibold`}>Phases, blockers and a concrete first week.</h3>
             <ol className="mt-6 space-y-2.5 text-sm">
               {[
                 ['Week 1', 'Shared inbox and a 4-hour reply target', true],
@@ -181,7 +182,7 @@ export default function Landing() {
           <p className={label}>Sources</p>
           <ScrollDarken
             className={`${display} mt-4 max-w-4xl text-3xl leading-[1.15] font-semibold sm:text-[2.75rem]`}
-            text="If it has no source, it is not in the report. Every gap, idea and plan cites the pages it came from, and a check step drops anything that does not."
+            text="No source, no claim. Every gap, idea and plan links to the pages it came from, and a verification step removes anything that cannot be traced."
           />
           <SourcesDemo />
         </div>
@@ -189,7 +190,7 @@ export default function Landing() {
 
       {/* FAQ */}
       <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5 py-24">
-        <Heading eyebrow="FAQ" title="Questions, answered." sub="Short ones." />
+        <Heading eyebrow="FAQ" title="Common questions," sub="answered plainly." />
         <div className="mt-10 divide-y divide-[#0B3A5E]/10 border-y border-[#0B3A5E]/10">
           {FAQ.map(([q, a]) => (
             <details key={q} className="group py-4">
@@ -207,13 +208,13 @@ export default function Landing() {
       <section className="px-5 pb-20">
         <Reveal className="relative mx-auto max-w-6xl overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B3A5E] via-[#0F4C7A] to-[#1D9BF0] px-6 py-16 text-center text-white sm:px-12">
           <h2 className={`${display} mx-auto max-w-2xl text-3xl font-semibold sm:text-4xl`}>
-            See your market through your rivals’ complaints. <span className="text-white/50">It takes one URL, or one sentence.</span>
+            Turn your rivals’ complaints into your roadmap. <span className="text-white/50">Start with a URL or a single sentence.</span>
           </h2>
           <div className="mx-auto mt-8 w-full max-w-xl">
             <CtaGlow>
           <form action="/analyze" method="get" className="flex w-full flex-col gap-2 sm:flex-row">
             <label htmlFor="cta-url" className="sr-only">Your website, or a description of your business</label>
-            <input id="cta-url" name="startup" required maxLength={500} placeholder="yourbusiness.com, or describe what you sell"className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
+            <input id="cta-url" name="startup" required maxLength={500} placeholder="yourbusiness.com, or describe what you sell" className="h-12 w-full rounded-xl border border-white/20 bg-white px-4 text-base text-[#0A1F33] outline-none focus:ring-4 focus:ring-[#7CC8F5]/50 sm:flex-1" />
             <button type="submit" className="group inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 font-medium text-[#0B3A5E] transition hover:bg-[#EAF6FE] focus-visible:ring-4 focus-visible:ring-[#7CC8F5]/50 focus-visible:outline-none">
               Analyze my business<ArrowRightIcon className="size-4 transition-transform group-hover:translate-x-0.5" />
             </button>
@@ -228,7 +229,7 @@ export default function Landing() {
           <Reveal y={10} className="col-span-2 sm:col-span-3 md:col-span-1">
             <a href="/" aria-label={APP_NAME} className="inline-block"><img src="/logo.png" alt="" className="h-8 w-auto" /></a>
             <p className="mt-4 max-w-xs text-sm leading-relaxed text-[#0A1F33]/60">
-              Find where your rivals’ customers are unhappy, and what to build about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
+              Competitive research that shows where rivals fall short, and what to do about it.<a href="#sources" aria-label="How sources work"><Chip n={1} /></a>
             </p>
           </Reveal>
           {FOOTER.map(([title, links], i) => (
