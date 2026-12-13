@@ -26,6 +26,9 @@ export type ChatRequest = {
   maxTokens?: number;
   /** Ask for a JSON object back (no tools). Adapters do their best: OpenAI-compatible APIs use response_format. */
   json?: boolean;
+  /** On a per-minute rate limit (429), fail at once instead of waiting it out. Set by the failover chain
+   *  for every link that has a backup after it, so a call moves to the next model instead of sleeping. */
+  failFastOn429?: boolean;
 };
 
 export type ChatResponse = {
@@ -182,11 +185,14 @@ class FailoverLLM implements LLM {
 
   async chat(req: ChatRequest): Promise<ChatResponse> {
     const causes: string[] = [];
-    for (const llm of this.chain) {
+    const isDown = (l: LLM) => Math.max(downUntil.get(l.provider) ?? 0, downUntil.get(`${l.provider}:${l.model}`) ?? 0) > Date.now();
+    for (const [i, llm] of this.chain.entries()) {
       const key = `${llm.provider}:${llm.model}`;
-      if (Math.max(downUntil.get(llm.provider) ?? 0, downUntil.get(key) ?? 0) > Date.now()) { causes.push(`${key}: circuit open`); continue; }
+      if (isDown(llm)) { causes.push(`${key}: circuit open`); continue; }
+      // Only the last model still up waits out a 429; the others hand over to the next model at once.
+      const hasBackup = this.chain.slice(i + 1).some((l) => !isDown(l));
       try {
-        const res = await llm.chat(req);
+        const res = await llm.chat(hasBackup ? { ...req, failFastOn429: true } : req);
         downUntil.delete(llm.provider);
         return res;
       } catch (e: any) {
@@ -206,6 +212,7 @@ export function providerLabel(p: ProviderName | null): string {
 
 const TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS ?? 120000);
 const RETRY_BASE_MS = Number(process.env.LLM_RETRY_BASE_MS ?? 1000);
+const MAX_429_WAITS = Number(process.env.LLM_MAX_429_WAITS ?? 2);
 
 // ---------- Claude (Anthropic SDK) ----------
 
@@ -308,7 +315,7 @@ class OpenAICompatLLM implements LLM {
     const t0 = Date.now();
     let j: any, retries = 0;
     try {
-      ({ j, retries } = await this.post(body));
+      ({ j, retries } = await this.post(body, req.failFastOn429));
     } catch (e: any) {
       recordSpan({ kind: 'llm', provider: this.provider, model: this.model, inTokens: 0, outTokens: 0, ms: Date.now() - t0, retries: e?.retries ?? 0, ok: false, json: !!req.json, error: String(e?.message ?? e).slice(0, 200) });
       throw e;
@@ -329,7 +336,8 @@ class OpenAICompatLLM implements LLM {
     return { text, toolCalls, thinking, refused: !!msg.refusal, message: { role: 'assistant', text, toolCalls } };
   }
 
-  private async post(body: Record<string, unknown>, tries = Number(process.env.LLM_TRIES ?? 6)): Promise<{ j: any; retries: number }> {
+  private async post(body: Record<string, unknown>, failFastOn429 = false, tries = Number(process.env.LLM_TRIES ?? 6)): Promise<{ j: any; retries: number }> {
+    let waits429 = 0;
     for (let i = 0; ; i++) {
       let res: Response;
       try {
@@ -347,7 +355,8 @@ class OpenAICompatLLM implements LLM {
       if (res.ok) return { j: await res.json(), retries: i };
       const text = await res.text();
       // 429 = per-minute token limit on Groq's free tier; a per-day limit won't lift by waiting, so fail fast.
-      const retryable = (res.status === 429 && !/per day|TPD|RPD/i.test(text)) || res.status >= 500;
+      // Waiting out a 429 more than twice burns the run's time limit (a 5-minute route) for little: give up after 2.
+      const retryable = (res.status === 429 && !failFastOn429 && waits429++ < MAX_429_WAITS && !/per day|TPD|RPD/i.test(text)) || res.status >= 500;
       if (!retryable || i >= tries - 1) {
         // The body can name the account (org id) and its quota: log it, keep only the status and error code in the message.
         console.warn(`[llm] ${this.provider}:${this.model} ${res.status}: ${text.slice(0, 600)}`);

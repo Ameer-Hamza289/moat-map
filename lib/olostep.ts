@@ -21,25 +21,25 @@ export const CREDITS = {
 export const MOCK = process.env.OLOSTEP_MOCK === '1';
 
 // Cache survives across requests in one server process (dev server, one Vercel lambda instance).
-// Saves credits when you re-run the same demo. Swap for Redis/SQLite if you need persistence.
-// Bounded: entries expire after OLOSTEP_CACHE_TTL_MS (default 24 h, so a competitor's prices are re-read daily) and
-// the oldest are evicted past OLOSTEP_CACHE_MAX entries, so a long-lived server can't grow without limit.
-const CACHE_TTL_MS = Number(process.env.OLOSTEP_CACHE_TTL_MS ?? 24 * 3600_000);
+// Saves credits when you re-run the same demo. Entries expire after OLOSTEP_CACHE_TTL_MS (default 24 h, so a
+// competitor's prices are re-read daily) and the oldest are dropped past OLOSTEP_CACHE_MAX, so a long-running
+// server doesn't grow without bound.
+// ponytail: per process and FIFO eviction; move to Redis/Mongo if instances should share it.
+const CACHE_TTL_MS = Number(process.env.OLOSTEP_CACHE_TTL_MS ?? 24 * 3_600_000);
 const CACHE_MAX = Number(process.env.OLOSTEP_CACHE_MAX ?? 2000);
-const store = new Map<string, { at: number; v: unknown }>();
-const cache = {
-  has(key: string) {
-    const e = store.get(key);
-    if (e && Date.now() - e.at > CACHE_TTL_MS) store.delete(key);
-    return store.has(key);
-  },
-  get: (key: string) => store.get(key)?.v,
-  set(key: string, v: unknown) {
-    store.delete(key);
-    store.set(key, { at: Date.now(), v });
-    while (store.size > CACHE_MAX) store.delete(store.keys().next().value!);
-  },
-};
+const cache = new Map<string, { v: unknown; exp: number }>();
+function cacheGet(key: string): { v: unknown } | undefined {
+  const e = cache.get(key);
+  if (e && e.exp <= Date.now()) { cache.delete(key); return undefined; }
+  return e;
+}
+function cacheSet(key: string, v: unknown) {
+  cache.delete(key);
+  cache.set(key, { v, exp: Date.now() + CACHE_TTL_MS });
+  while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+}
+/** Test hook. */
+export const cacheSize = () => cache.size;
 // Identical calls already in flight share one request (parallel agents often ask for the same page).
 const inflight = new Map<string, Promise<unknown>>();
 const TIMEOUT_MS = Number(process.env.OLOSTEP_TIMEOUT_MS ?? 90000);
@@ -70,9 +70,10 @@ export async function olo<T = any>(path: string, body?: unknown, opts: { tries?:
   const { tries = 3, cache: useCache = true } = opts;
   const key = `${path}::${JSON.stringify(body ?? null)}`;
   const endpoint = path.split('?')[0];
-  if (useCache && cache.has(key)) {
+  const hit = useCache ? cacheGet(key) : undefined;
+  if (hit) {
     recordSpan({ kind: 'olostep', endpoint, credits: 0, cached: true, ms: 0, ok: true });
-    return cache.get(key) as T;
+    return hit.v as T;
   }
   if (useCache && inflight.has(key)) {
     recordSpan({ kind: 'olostep', endpoint, credits: 0, cached: true, ms: 0, ok: true });
@@ -103,7 +104,7 @@ export async function olo<T = any>(path: string, body?: unknown, opts: { tries?:
       }
       if (res.ok) {
         const json = (await res.json()) as T;
-        if (useCache) cache.set(key, json);
+        if (useCache) cacheSet(key, json);
         return json;
       }
       const text = await res.text();

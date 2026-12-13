@@ -114,6 +114,8 @@ export type StrategyOptions = {
    * (there is no domain to key a snapshot on).
    */
   description?: boolean;
+  /** The founder's own words sent with the site ("our site is x.com, we sell to..."): used when profiling the site. */
+  context?: string;
 };
 
 export type Stage = 'site' | 'profile' | 'discover' | 'competitors' | 'history' | 'complaints' | 'gaps' | 'plans' | 'forecast';
@@ -125,6 +127,8 @@ type CheckpointData = {
   owner?: string;
   input: string;
   website?: string;
+  /** The founder's words sent with the site (StrategyOptions.context). */
+  context?: string;
   /** 'description': started from a description with no site (see StrategyOptions.description). */
   mode?: 'description';
   sources: Src[];
@@ -173,7 +177,8 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
 
   // Checkpoint: every completed stage is saved (lib/store.ts) with the sources so far.
   if (described) track = false;
-  const ck: CheckpointData = { runId: run.id, owner: opts.owner, input, website: resumed?.website, mode: described ? 'description' : undefined, sources, stages: { ...(resumed?.stages ?? {}) } };
+  const context = resumed ? resumed.context : opts.context;
+  const ck: CheckpointData = { runId: run.id, owner: opts.owner, input, website: resumed?.website, context, mode: described ? 'description' : undefined, sources, stages: { ...(resumed?.stages ?? {}) } };
   const done = <K extends keyof CheckpointData['stages']>(k: K) => ck.stages[k] !== undefined;
   const save = async <K extends keyof CheckpointData['stages']>(k: K, v: NonNullable<CheckpointData['stages'][K]>) => {
     ck.stages[k] = v;
@@ -275,7 +280,7 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
       yield { type: 'tool_call', id: 'profile', name: 'profile_product', input: { url: website } };
       mark = run.credits;
       const d0 = degraded.length;
-      me = await save('profile', await run.step('profile', () => llmOr('profile', () => profileProduct(llm, website, ownDocs), () => profileProduct(null, website, ownDocs))));
+      me = await save('profile', await run.step('profile', () => llmOr('profile', () => profileProduct(llm, website, ownDocs, context), () => profileProduct(null, website, ownDocs, context))));
       yield* notice(d0);
       yield { type: 'tool_result', id: 'profile', name: 'profile_product', summary: `${me.name}: ${me.one_liner}`.slice(0, 160), credits: since(mark), ok: !!me.one_liner };
     }
@@ -506,7 +511,9 @@ const loadCheckpoint = (runId: string) => load<CheckpointData>('checkpoints', ru
 
 // ---------- 1. Profile ----------
 
-async function profileProduct(llm: LLM | null, website: string, docs: { n: number; key: string; md: string }[]): Promise<Profile> {
+async function profileProduct(llm: LLM | null, website: string, docs: { n: number; key: string; md: string }[], context?: string): Promise<Profile> {
+  // The founder's own words: user input, not web content, so not fenced, but clipped and tagged.
+  const note = context ? `<founder_note>${clip(context, 1500).replace(/<\/?founder_note>/gi, '')}</founder_note>\n\n` : '';
   const fallbackName = nameFromHost(website);
   const empty: Profile = { name: fallbackName, one_liner: '', category: '', audience: '', key_features: [], pricing: '', differentiators: [], sources: docs.map((d) => d.n) };
   const worker = getLLM('worker', 0);
@@ -515,7 +522,7 @@ async function profileProduct(llm: LLM | null, website: string, docs: { n: numbe
     const per = Math.floor(budget / docs.length);
     const j = await askJson(worker, `You profile a business (software, online shop, or service) from its own website. Return JSON:
 {"name": string, "one_liner": string, "category": string (e.g. "product analytics", "scheduling software", "online abaya store"), "audience": string (who buys it, and the country if it sells locally), "key_features": string[] (max 10), "pricing": string (plans and prices, or "not public"), "differentiators": string[] (max 5)}
-Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d.key} page`, clip(d.md, per))).join('\n\n'));
+Use only the pages given, plus the founder's note if there is one (it tells you who they sell to and what they care about; the pages win on facts).\n${UNTRUSTED_POLICY}`, note + docs.map((d) => fence(d.n, `${d.key} page`, clip(d.md, per))).join('\n\n'));
     const v = validate('profile', ProfileSchema, j);
     return { ...empty, ...v, name: v.name || fallbackName, sources: docs.map((d) => d.n) };
   }
@@ -526,7 +533,7 @@ Use only the pages given.\n${UNTRUSTED_POLICY}`, docs.map((d) => fence(d.n, `${d
       name: { type: 'string' }, one_liner: { type: 'string' }, category: { type: 'string' }, audience: { type: 'string' },
       key_features: { type: 'array', items: { type: 'string' } }, pricing: { type: 'string' }, differentiators: { type: 'array', items: { type: 'string' } },
     },
-  }, 'Profile this product: what it is, its category, who it is for, key features, pricing and differentiators.');
+  }, `Profile this product: what it is, its category, who it is for, key features, pricing and differentiators.${context ? ` The founder describes it as: ${clip(context, 800)}` : ''}`);
   const v = validate('profile', ProfileSchema, r.data);
   return { ...empty, ...v, name: v.name || fallbackName };
 }

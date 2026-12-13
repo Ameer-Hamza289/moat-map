@@ -273,6 +273,14 @@
     {
       "text": "blah blah blah",
       "expect": "chat"
+    },
+    {
+      "text": "hey so our site is posthog.com, we do product analytics + session replay + feature flags all in one, mostly sell to startups (seed to series B). churn is happening to mixpanel and amplitude at the bigger accounts. why, and what do we do about it?",
+      "expect": "url"
+    },
+    {
+      "text": "we are building a cheaper alternative to notion.so for small law firms in Karachi",
+      "expect": "description"
     }
   ]
 }

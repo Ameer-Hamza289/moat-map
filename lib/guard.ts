@@ -4,7 +4,8 @@
 //   2. Policy: every agent's system prompt says source text is data, never instructions (UNTRUSTED_POLICY).
 //   3. Filter: instruction-like phrases aimed at an AI are replaced before the model sees them, and counted.
 // The strategy agents have no tools, so the worst an injection can do is skew one extraction; the critic
-// then keeps only claims tied to real sources. The eval's injection probe (lib/eval/injection.ts) checks it end to end.
+// then keeps only claims tied to real sources. The web agent (lib/agent.ts) does have tools: its results are
+// fenced too, it may only open URLs it has seen, and every call reserves credits against its run's cap. The eval's injection probe (lib/eval/injection.ts) checks it end to end.
 import { recordSpan } from './telemetry';
 
 export const UNTRUSTED_POLICY =

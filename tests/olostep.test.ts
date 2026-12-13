@@ -64,6 +64,20 @@ describe('olo', () => {
     await expect(run.step('s', () => olo('/answers', { task: 'q' }))).rejects.toBeInstanceOf(BudgetExceeded);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('expires cache entries and drops the oldest past the size cap', async () => {
+    vi.stubEnv('OLOSTEP_CACHE_MAX', '2');
+    vi.stubEnv('OLOSTEP_CACHE_TTL_MS', '20');
+    const { olo, cacheSize } = await client();
+    fetchMock.mockImplementation(async () => ok({ result: {} }));
+    for (const u of ['a', 'b', 'c']) await olo('/scrapes', { url_to_scrape: `https://${u}.com` });
+    expect(cacheSize()).toBe(2);
+    await olo('/scrapes', { url_to_scrape: 'https://c.com' }); // cached
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await new Promise((r) => setTimeout(r, 30));
+    await olo('/scrapes', { url_to_scrape: 'https://c.com' }); // expired: fetched again
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('olo cache bounds', () => {

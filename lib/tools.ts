@@ -67,9 +67,15 @@ export const TOOLS: ToolDef[] = [
   },
 ];
 
-const str = (v: unknown, name: string): string => {
+const str = (v: unknown, name: string, max = 2000): string => {
   if (typeof v !== 'string' || !v.trim()) throw new Error(`"${name}" must be a non-empty string`);
-  return v;
+  return v.slice(0, max);
+};
+// The model picks tool inputs, and some of them set the price (a search scrapes `limit` pages): clamp them (searchLimit below).
+const domainsOf = (v: unknown) => (Array.isArray(v) ? v.filter((d): d is string => typeof d === 'string' && d.length <= 100).slice(0, 5) : undefined);
+const schemaOf = (v: unknown) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || JSON.stringify(v).length > 4000) throw new Error('"schema" must be a JSON schema object (max 4000 chars)');
+  return v as Record<string, unknown>;
 };
 
 /** Most web_search may read in one call, whatever limit the model asks for (the schema says 10; models ignore it). */
@@ -91,8 +97,8 @@ export function estimateToolCredits(name: string, input: Record<string, any> = {
 export async function runTool(name: string, input: Record<string, any>): Promise<ToolOutput> {
   switch (name) {
     case 'web_search': {
-      const q = str(input.query, 'query');
-      const { hits, credits } = await searchWeb(q, { limit: searchLimit(input.limit), includeDomains: Array.isArray(input.include_domains) ? input.include_domains.filter((d: unknown) => typeof d === 'string') : undefined });
+      const q = str(input.query, 'query', 400);
+      const { hits, credits } = await searchWeb(q, { limit: searchLimit(input.limit), includeDomains: domainsOf(input.include_domains) });
       const content = hits
         .map((h, i) => `### [${i + 1}] ${h.title ?? h.url}\nURL: ${h.url}\n${h.description ?? ''}\n\n${h.content ?? ''}`)
         .join('\n\n---\n\n');
@@ -105,16 +111,16 @@ export async function runTool(name: string, input: Record<string, any>): Promise
     }
     case 'extract': {
       const url = str(input.url, 'url');
-      const r = await extractFromUrl(url, input.schema ?? {}, input.prompt);
+      const r = await extractFromUrl(url, schemaOf(input.schema), typeof input.prompt === 'string' ? input.prompt.slice(0, 1000) : undefined);
       return { summary: `Extracted fields from ${url}`, content: JSON.stringify(r.data, null, 2), credits: r.credits, sources: [url] };
     }
     case 'list_site_urls': {
       const url = str(input.url, 'url');
-      const r = await mapSite(url, input.query);
+      const r = await mapSite(url, typeof input.query === 'string' ? input.query.slice(0, 200) : undefined);
       return { summary: `Mapped ${r.urls.length} URLs on ${url}`, content: r.urls.join('\n') || 'No URLs found.', credits: r.credits, sources: [url] };
     }
     case 'quick_answer': {
-      const q = str(input.question, 'question');
+      const q = str(input.question, 'question', 1000);
       const r = await quickAnswer(q);
       const srcs: string[] = (r.sources as any[]).map((s) => (typeof s === 'string' ? s : s?.url)).filter(Boolean);
       return {

@@ -79,4 +79,16 @@ describe('LLM failover', () => {
     const calls = fetchMock.mock.calls.map(([u, i]) => `${String(u).includes('groq') ? 'groq' : 'openai'}:${JSON.parse(i.body).model}`);
     expect(calls).toEqual(['groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b']); // no retries on a daily limit, no other provider
   });
+
+  it('a per-minute 429 hands over to the next model at once; only the last model waits, and at most twice', async () => {
+    const minute = () => new Response('{"error":{"message":"Rate limit reached ... tokens per minute (TPM)","code":"rate_limit_exceeded"}}', { status: 429 });
+    const { llm, fetchMock } = await llmWith(() => minute(), '6');
+    await expect(llm.chat(req)).rejects.toThrow('No analysis provider available');
+    const calls = fetchMock.mock.calls.map(([u, i]) => `${String(u).includes('groq') ? 'groq' : 'openai'}:${JSON.parse(i.body).model}`);
+    // Every Groq model had a backup after it: one try each, no sleeping. The OpenAI link is last: 1 try + 2 waits.
+    expect(calls).toEqual([
+      'groq:openai/gpt-oss-120b', 'groq:openai/gpt-oss-20b', 'groq:qwen/qwen3.8-27b',
+      'openai:gpt-5', 'openai:gpt-5', 'openai:gpt-5',
+    ]);
+  });
 });

@@ -17,5 +17,8 @@ export async function POST(req: Request) {
     await gate.release();
     return Response.json({ error: 'Body must be {"a": string, "b": string} (names or URLs)' }, { status: 400 });
   }
-  return ndjson<any>(() => gate.track(compareCompanies(a!.trim(), b!.trim())), (message) => ({ type: 'error', message }));
+  // Each company gets at most half of what the user has left today.
+  const maxCredits = Math.min(COMPANY_MAX_CREDITS, Math.floor(gate.creditsLeft / 2));
+  const owner = (await getSession())?.email;
+  return ndjson<any>(() => gate.track(compareCompanies(a!.trim(), b!.trim(), { owner, maxCredits })), (message) => ({ type: 'error', message }));
 }

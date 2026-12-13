@@ -90,10 +90,11 @@ const Classified = z.object({
   idea: z.preprocess((v) => (v == null || v === '' ? undefined : Number(v)), z.number().int().min(1).max(20).optional()).catch(undefined),
   chat: z.enum(['greeting', 'thanks', 'help', 'junk', 'offtopic']).optional().catch(undefined),
   reason: z.string().max(300).catch(''),
+  website: z.string().max(200).optional().catch(undefined),
 });
 
 export const ROUTER_SYSTEM = `You route messages sent to a startup strategy tool. The tool takes a startup (website, name or description), finds its competitors and customer complaints, and writes a gap report with ranked ideas and implementation plans. Classify the user's message. Return JSON only:
-{"route": "company" | "description" | "followup" | "chat", "need": "brief" | "plan" | "web" (followup only), "idea": number (followup + plan only), "chat": "greeting" | "thanks" | "help" | "junk" | "offtopic" (chat only), "reason": short string}
+{"route": "company" | "description" | "followup" | "chat", "need": "brief" | "plan" | "web" (followup only), "idea": number (followup + plan only), "chat": "greeting" | "thanks" | "help" | "junk" | "offtopic" (chat only), "website": string (company/description only: the startup's OWN site or domain exactly as written in the message, e.g. "our site is posthog.com"; omit it for a competitor's site or when none is given), "reason": short string}
 - company: the message names one specific real company or product to analyze ("Notion", "analyze Linear", "stripe").
 - description: the message describes a startup or product idea in words without naming a site ("a scheduling tool for dental clinics", "we sell handmade abayas in Lahore").
 - followup: ONLY when a brief is already on screen and the message asks about it or asks for more on it ("go deeper on pricing", "which competitor is cheapest?", "plan idea 2", "what should we do first?"). need=brief if the brief already holds the answer; need=plan if it asks for an implementation plan for an idea; need=web if it needs new facts from the web (news, a competitor not in the brief, current numbers).
@@ -129,6 +130,9 @@ export async function routeInput(input: string, ctx: RouteContext = {}): Promise
       if (r.need === 'plan' && !r.idea) r.need = 'brief';
     }
     if (c.route === 'chat') r.chat = c.chat ?? 'offtopic';
+    // A description or name that also gives the startup's own site: read the site, keep the words as context.
+    const site = (c.route === 'company' || c.route === 'description') && !ctx.hasBrief ? siteIn(text, c.website) : null;
+    if (site) return { route: 'url', by: 'llm', reason: `${r.reason} (own site given)`, target: site };
     return noBrief(r, ctx);
   } catch (e: any) {
     // Rate limit, outage or unparseable output: the conservative heuristic keeps the app usable.
@@ -138,6 +142,12 @@ export async function routeInput(input: string, ctx: RouteContext = {}): Promise
   }
 }
 
+/** The domain `claimed` if it really is written in the message (models can invent one), cleaned up; else null. */
+export function siteIn(text: string, claimed: string | undefined): string | null {
+  const d = claimed?.trim().match(DOMAIN)?.[0]?.replace(/[.,!?)]+$/, '');
+  return d && !COMMON_NOT_TLD.test(d) && text.toLowerCase().includes(d.toLowerCase()) ? d : null;
+}
+
 /** A follow-up with nothing to follow up on becomes a chat reply that says how to start. */
 function noBrief(r: Routed, ctx: RouteContext): Routed {
   return r.route === 'followup' && !ctx.hasBrief ? { route: 'chat', by: r.by, reason: `${r.reason} (no brief yet)`, chat: 'no_brief' } : r;
@@ -145,6 +155,13 @@ function noBrief(r: Routed, ctx: RouteContext): Routed {
 
 // Words that show the text describes a business ("a scheduling tool for clinics", "we sell abayas").
 const BUSINESS = /\b(startup|product|app|apps|tool|platform|software|saas|service|marketplace|store|shop|brand|business|company|agency|api|plugin|extension|website|subscription|customers?|users?|clients?|we (sell|build|make|help|offer|run|are)|helps?|lets|for (small|busy|local)|for [a-z]{3,}s|that [a-z]{3,}s|ai [a-z]+ (for|that))\b/i;
+// Words just before a domain that make it a rival's, not the startup's ("a cheaper alternative to notion.so").
+const RIVAL_BEFORE = /\b(competitors?|rivals?|alternatives?|vs\.?|versus|similar to|like|than|compete\w*|against|instead of)\b[^.!?\n]{0,15}$/i;
+/** The first domain in the text, unless the words right before it say it belongs to a rival. */
+function ownSite(text: string): string | null {
+  const m = text.match(DOMAIN);
+  return m && !RIVAL_BEFORE.test(text.slice(Math.max(0, m.index! - 40), m.index)) ? siteIn(text, m[0]) : null;
+}
 // Words that ask for facts newer than any brief.
 const FRESH = /\b(this (week|month|year)|today|yesterday|latest|news|right now|currently|recent(ly)?|just (launched|released|announced)|launch(ed)?|announce(d|ment)?)\b/i;
 // Words that only make sense about a brief ("go deeper on pricing", "which competitor...").
@@ -165,6 +182,9 @@ export function heuristicRoute(text: string, ctx: RouteContext = {}): Routed {
     // Answer from the brief first (free); runFollowUp escalates to web research only if the brief can't answer.
     if (FRESH.test(text)) return { route: 'followup', by: 'heuristic', reason: 'asks for recent facts', need: 'web' };
     if (ABOUT_BRIEF.test(text) || /\?\s*$/.test(text)) return { route: 'followup', by: 'heuristic', reason: 'a question with a brief on screen', need: 'brief' };
+  } else if (ownSite(text)) {
+    // No brief, and a domain nothing marks as someone else's: it is the startup's own site.
+    return { route: 'url', by: 'heuristic', reason: 'names a site', target: ownSite(text)! };
   } else if (ABOUT_BRIEF.test(text) && !BUSINESS.test(text) && words.length <= 8) {
     return { route: 'chat', by: 'heuristic', reason: 'a follow-up with no brief', chat: 'no_brief' };
   }

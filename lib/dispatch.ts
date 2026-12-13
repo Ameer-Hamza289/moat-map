@@ -32,7 +32,8 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
       yield { type: 'final', text: chatReply(r.chat), sources: [], credits: 0, steps: 0 };
       return;
     case 'url':
-      yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits });
+      // "our site is posthog.com, we sell to startups...": read the site, and keep the founder's words as context.
+      yield* strategy(r.target ?? text, { owner: opts.owner, maxCredits: opts.maxCredits, ...(r.target && r.target !== text && { context: text }) });
       return;
     case 'company':
       yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits });
@@ -41,7 +42,7 @@ export async function* dispatch(text: string, opts: DispatchOptions = {}): Async
       yield* strategy(text, { owner: opts.owner, maxCredits: opts.maxCredits, description: true });
       return;
     case 'followup':
-      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits });
+      yield* runFollowUp(text, brief!, r.need ?? 'brief', r.idea, { goal: opts.goal, llm: opts.followupLLM, web: opts.web, maxCredits: opts.maxCredits, owner: opts.owner });
       return;
   }
 }
