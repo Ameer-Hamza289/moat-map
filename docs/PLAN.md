@@ -155,16 +155,17 @@ Each question has a short answer that describes what the system does **today**, 
 - [x] **Which tasks execute concurrently and which are dependent?**
   - **Run in sequence:** own-site read → profile → competitor discovery. Everything later needs the profile and the competitor list.
   - **Run concurrently:**
-    - the own-site page scrapes
-    - each competitor's map, scrapes and news search (all competitors in parallel)
+    - the home page read and the site map (a map takes 30–50 s on some stores, so the home page doesn't wait for it), then the other own-site scrapes
+    - each competitor's map, scrapes and news search (all competitors in parallel; each home page is read while its map runs)
     - the competitor extractions, rotated across worker models
+    - the competitor time machine (Wayback history) alongside complaint mining
   - **Run in sequence again:** complaints (which need the competitor names) → gap analysis (needs everything) → critic → plans (need the ranked ideas) → snapshot and diff.
   - See the [sequence diagram](ARCHITECTURE.md#5-one-run-step-by-step-sequence) and `runStrategy()` in [lib/strategy.ts](../lib/strategy.ts).
   - *Cheap improvement:* complaint mining only needs competitor names, so it could run alongside competitor research instead of after it, saving about 20–30 s.
 
 - [x] **What happens if an agent crashes halfway through execution?**
   - Inside a stage, Olostep and LLM failures are retried, then degraded. A competitor with no pages still appears, a failed extraction falls back to empty fields, and `BudgetExceeded` and invalid JSON are handled the same way.
-  - **Checkpoints.** Each completed stage (site, profile, discover, competitors, complaints, gaps, plans) is written with the numbered sources to `.data/runs/<run id>.checkpoint.json` (`runStrategy` in `lib/strategy.ts`).
+  - **Checkpoints.** Each completed stage (site, profile, discover, competitors, history, complaints, gaps, plans, forecast) is written with the numbered sources to MongoDB `checkpoints`, or `.data/runs/<run id>.checkpoint.json` without a database (`runStrategy` in `lib/strategy.ts`).
   - **Crash.** If an error escapes a stage, the run catches it, saves the trace with `status: failed` and the list of completed stages, and sends an `error` event that carries the run id. If the client disconnects mid-run, a `finally` block saves the trace as `aborted`.
   - **Resume.** `POST /api/strategy {"resume": "<run id>"}` reloads the checkpoint and skips every completed stage, so they cost no credits or tokens again. Citation numbers stay the same because the source list is restored first.
   - *Tested:* `tests/pipeline.test.ts` injects a fault at the gap analysis stage, checks the trace and checkpoint were saved, resumes, and checks that discovery and competitor research did not run again.
@@ -214,9 +215,11 @@ Each question has a short answer that describes what the system does **today**, 
   - No tool writes, sends or spends anything beyond Olostep credits, which the budget guardrail limits ([ADR 0007](adr/0007-budget-guardrail-before-the-call.md)).
 
 - [ ] **How do you isolate multiple customers?**
-  - **Today:** this is a single-tenant demo.
+  - **Today:** isolation is per user, not per tenant.
+    - Chats, checkpoints and traces are keyed by the signed-in user's email, and a run can only be resumed by its owner.
+    - Each user has their own daily credit and token quotas, and one run at a time ([ADR 0015](adr/0015-abuse-limits-and-credit-quotas.md)).
     - Each run's ledger and budget are scoped to that run (`AsyncLocalStorage`).
-    - The Olostep cache and the `.data/` snapshots are shared by the whole process.
+    - The Olostep response cache is shared by the server process; it holds only public-web data.
   - **Planned:**
     - Add a `tenantId` to `Run`.
     - Key snapshots and traces by tenant.
@@ -225,7 +228,7 @@ Each question has a short answer that describes what the system does **today**, 
 
 - [x] **How do you handle API rate limits?**
   - **Groq:** each model has its own per-minute token budget. Extraction rotates across two worker models and a staggered start spaces out parallel calls. On a 429 a model with a backup hands over at once; the last model honors `retry-after` at most twice (`LLM_MAX_429_WAITS`).
-  - **Olostep:** 429s and 5xx get exponential backoff (3 tries) and timeouts are retried. The cache and dedupe cut the number of calls.
+  - **Olostep:** 429s and 5xx get exponential backoff (3 tries) and timeouts are retried, except a site map: it gives up after 55 s with no retry on a timeout, because a slow site stays slow, and the run carries on with the home page it read in parallel. The cache and dedupe cut the number of calls.
   - Retries are counted per run on the ledger: 2 on average in the eval.
 
 - [ ] **What is your p95 latency target?**
@@ -239,13 +242,15 @@ Each question has a short answer that describes what the system does **today**, 
   - Every run records its cost by step and by model. See [ARCHITECTURE.md §7](ARCHITECTURE.md#7-cost-engineering).
 
 - [ ] **How would you handle 100x traffic?**
-  - **Today:** one Next.js process, an in-memory cache, and file snapshots. Groq's free-tier per-minute limits are the bottleneck.
+  - **Today:** serverless Next.js on Vercel with shared state (checkpoints, snapshots, traces, ledgers, quotas, chats) in MongoDB.
+    - A shared run queue in MongoDB ([ADR 0016](adr/0016-shared-run-queue-and-credit-reservation.md)): at most 3 runs at once across all users (`LIMIT_MAX_RUNNING`), first come first served, at most 20 waiting (`LIMIT_QUEUE_MAX`, then 503). A waiting stream shows its place and an ETA.
+    - One run per user (a second gets 409), and credits reserved atomically when a run starts, then settled to the actual spend.
+    - The Olostep cache and in-flight dedupe are still per instance, and Groq's free-tier per-minute limits are the bottleneck (about one full run a minute).
   - **Plan:**
-    1. Move runs to a job queue (for example BullMQ or Cloud Tasks) so the HTTP request only starts and streams a job.
+    1. Move runs to worker jobs (BullMQ on Redis, the upgrade path in ADR 0016) so the HTTP request only starts and streams a job.
     2. Move the Olostep cache and in-flight dedupe to Redis, shared across workers. Popular competitors are researched once per day, not once per user.
-    3. Use a paid Groq or Claude tier, with per-provider concurrency limits in the adapter.
-    4. Store snapshots and traces in Postgres.
-    5. Scale workers horizontally.
+    3. Use a paid Groq or Claude tier, with per-provider concurrency limits in the adapter, and raise the running-slot count.
+    4. Scale workers horizontally.
   - Cost grows linearly, about $7 per 100 runs, and the shared cache brings it down.
 
 - [ ] **How would you deploy new agent versions without disrupting existing workflows?**
@@ -258,15 +263,16 @@ Each question has a short answer that describes what the system does **today**, 
     - Snapshots carry a version, so diffs compare like with like.
 
 - [ ] **How do you monitor production agent failures?**
-  - **Today:** every run writes a full trace to `.data/runs/<id>.json`. It has spans for each Olostep and LLM call with credits, tokens, latency, retries and errors, plus schema validity and critic stats. Failures also stream to the UI as `error` events.
-  - **No alerting or dashboard yet.**
+  - **Today:** every run writes a full trace (MongoDB `runs`, kept 30 days, or `.data/runs/<id>.json` without a database). It has spans for each Olostep and LLM call with credits, tokens, latency, retries and errors, plus schema validity and critic stats. Failures also stream to the UI as `error` events.
+  - An admin dashboard (`/admin`) shows runs, per-step cost, users, usage, feedback and a system check.
+  - **No alerting yet.**
   - **Plan:**
     - Ship spans to OpenTelemetry (the span shape already matches).
     - Alert on run error rate, budget-exceeded rate, schema-repair rate, critic drop rate and latency.
     - Run a nightly eval as a canary.
 
 - [x] **What happens when the LLM provider is unavailable?**
-  - **Per-call failover** ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)). `getLLM()` returns a chain: the configured provider first, then every other provider with a key (Groq → Claude → OpenAI-compatible). An outage (5xx, exhausted 429s, 401/403, timeouts, network errors) moves the call to the next provider. A bad request (400/413/422) does not, because another provider would not help.
+  - **Per-call failover** ([ADR 0009](adr/0009-llm-failover-and-circuit-breaker.md)). `getLLM()` returns a chain: the configured provider first, then every other provider with a key (Groq → Claude → OpenAI-compatible → OpenRouter). An outage (5xx, exhausted 429s, 401/403, timeouts, network errors) moves the call to the next provider. A bad request (400/413/422) does not, because another provider would not help.
   - **Circuit breaker.** A provider that fails is skipped for 60 s (`LLM_CIRCUIT_MS`) by every call in the process, so parallel workers don't each wait out the retries.
   - **Last resort: Olostep.** If every provider is down, `LLMUnavailableError` reaches the stage, which re-runs on its Olostep-only path (`llm_extract` + Answers, [ADR 0004](adr/0004-olostep-only-fallback.md)). The run still finishes, tells the user which stages ran degraded, and records them in `quality.degraded`.
   - Claude calls also keep server-side model fallback for refusals.

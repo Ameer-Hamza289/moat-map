@@ -275,6 +275,7 @@ Measured by the golden-set eval on 12 Dec ([eval/results/latest.md](eval/results
 | Failure | What happens |
 | --- | --- |
 | Olostep 429 / 5xx / timeout (90 s) / network | Exponential backoff, 3 tries; failure recorded on the ledger |
+| Slow site map | A map gives up after 55 s (`OLOSTEP_MAP_TIMEOUT_MS`) and is not retried on a timeout, since Shopify and Cloudflare stores take 30–50 s every time. The home page is read while the map runs, so the run carries on with it and shows "Site map took too long; reading the home page only" |
 | Olostep 4xx | No retry; the step degrades (a competitor with no pages still appears with what was found) |
 | LLM 429 | A model with a backup after it hands the call over at once instead of sleeping; the last model in the chain honors `retry-after` at most twice (`LLM_MAX_429_WAITS`). Worker calls are staggered and rotated across models. Waiting out per-minute limits had cost one live run ~65 s of its 280 s budget |
 | LLM provider down | **Per-call failover** to the next keyed provider (Groq → Claude → OpenAI-compatible → OpenRouter). A **60 s circuit breaker** stops parallel workers from each waiting out a dead provider. A 400/413/422 does not fail over, since another provider wouldn't help ([ADR 0009](docs/adr/0009-llm-failover-and-circuit-breaker.md)) |
@@ -304,7 +305,7 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 | --- | --- | --- |
 | Primary business objective | ✅ | A brief a founder can act on, every claim traceable to a page read |
 | Why this orchestration | ✅ | Fixed graph of small agents: predictable cost, parallel branches, small prompts; tool loop only where exploration pays |
-| What runs concurrently | ✅ | Site → profile → discovery in sequence; competitors in parallel; time machine alongside complaints; then gaps → critic → plans |
+| What runs concurrently | ✅ | Site → profile → discovery in sequence, with each site's home page read while its map runs; competitors in parallel; time machine alongside complaints; then gaps → critic → plans |
 | Crash halfway | ✅ | Stage checkpoints, trace saved as `failed`, resume by run id without re-paying |
 | Duplicate tool execution | ✅ | Response cache, in-flight dedupe, one citation id per URL, resume skips finished stages |
 | Context window growth | ✅ | No growing conversation in the graph; per-provider budgets; compact JSON between stages; tool results trimmed |
@@ -313,10 +314,10 @@ The full answers, with code links, are in [docs/PLAN.md §10](docs/PLAN.md#10-ar
 | Prompt injection | ✅ | Fence, policy, filter, no tools, measured by a probe |
 | Tool permissions | ✅ | Strategy agents have none; the tool loop has five read-only tools under step and credit caps |
 | Multi-customer isolation | ◐ | Per-user data, quotas and resume ownership today; tenants and row-level isolation planned |
-| API rate limits | ✅ | Model rotation, staggered starts, `retry-after`, backoff, retries counted per run |
+| API rate limits | ✅ | Model rotation, staggered starts, `retry-after`, backoff (a timed-out site map is not retried), retries counted per run |
 | p95 latency | ◐ | 153–162 s measured over 4 runs; formal p95 needs 20+ runs |
 | Cost per successful task | ✅ | $0.073 measured; tracked per run by step and model |
-| 100x traffic | ◐ | Shared state is already in MongoDB; job queue and shared Redis cache planned |
+| 100x traffic | ◐ | Shared state and a shared run queue in MongoDB (3 running, 20 waiting, one run per user, credits reserved up front); shared Olostep cache and worker queue planned |
 | Deploying new agent versions | ◐ | Stable event contract; versioned prompts and eval-gated rollout planned |
 | Monitoring production failures | ◐ | Full traces and an admin dashboard; alerting and a nightly eval canary planned |
 | LLM provider unavailable | ✅ | Per-call failover, circuit breaker, Olostep-only stages |
