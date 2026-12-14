@@ -43,7 +43,8 @@ export const cacheSize = () => cache.size;
 // Identical calls already in flight share one request (parallel agents often ask for the same page).
 const inflight = new Map<string, Promise<unknown>>();
 const TIMEOUT_MS = Number(process.env.OLOSTEP_TIMEOUT_MS ?? 90000);
-const MAP_TIMEOUT_MS = Number(process.env.OLOSTEP_MAP_TIMEOUT_MS ?? 20000);
+// Olostep maps a Shopify/Cloudflare store in 30-50 s (tehreerjewels.com: 31-47 s, plausible.io: 6 s), so 20 s failed every time.
+const MAP_TIMEOUT_MS = Number(process.env.OLOSTEP_MAP_TIMEOUT_MS ?? 55000);
 
 export class OlostepError extends Error {
   constructor(public status: number, public body: string) {
@@ -67,8 +68,8 @@ export function actualCredits(path: string, body: any, json: any): number {
   return estimateCredits(path, body);
 }
 
-export async function olo<T = any>(path: string, body?: unknown, opts: { tries?: number; cache?: boolean; timeoutMs?: number } = {}): Promise<T> {
-  const { tries = 3, cache: useCache = true, timeoutMs = TIMEOUT_MS } = opts;
+export async function olo<T = any>(path: string, body?: unknown, opts: { tries?: number; cache?: boolean; timeoutMs?: number; retryTimeout?: boolean } = {}): Promise<T> {
+  const { tries = 3, cache: useCache = true, timeoutMs = TIMEOUT_MS, retryTimeout = true } = opts;
   const key = `${path}::${JSON.stringify(body ?? null)}`;
   const endpoint = path.split('?')[0];
   const hit = useCache ? cacheGet(key) : undefined;
@@ -98,8 +99,8 @@ export async function olo<T = any>(path: string, body?: unknown, opts: { tries?:
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (e: any) {
-        // Timeouts and network errors are retryable.
-        if (i >= tries - 1) throw new OlostepError(0, `${e?.name === 'TimeoutError' ? `timeout after ${timeoutMs} ms` : e?.message ?? e}`);
+        // Timeouts and network errors are retryable (a timeout only if the caller allows it: a slow site stays slow).
+        if (i >= tries - 1 || (e?.name === 'TimeoutError' && !retryTimeout)) throw new OlostepError(0, `${e?.name === 'TimeoutError' ? `timeout after ${timeoutMs} ms` : e?.message ?? e}`);
         await sleep(1000 * 2 ** i);
         continue;
       }
@@ -190,9 +191,9 @@ export async function mapSite(url: string, query?: string, topN = 20) {
   if (MOCK) return { urls: ['/pricing', '/about', '/careers', '/blog'].map((p) => new URL(p, url).toString()), credits: 0 };
   const body: Record<string, unknown> = { url };
   if (query) { body.search_query = query; body.top_n = topN; }
-  // A map only picks which pages to read (callers fall back to the home page), so it never waits long: at the default
-  // 90 s x 3 tries a slow /maps ate 273 s of a 5-minute run.
-  const r = await olo<any>('/maps', body, { tries: 2, timeoutMs: MAP_TIMEOUT_MS });
+  // A map only picks which pages to read (callers fall back to the home page and read it while the map runs), so it is
+  // tried once on a timeout: at the default 90 s x 3 tries a slow /maps ate 273 s of a 5-minute run. 429/5xx still retry.
+  const r = await olo<any>('/maps', body, { tries: 2, timeoutMs: MAP_TIMEOUT_MS, retryTimeout: false });
   const urls: string[] = (r?.urls ?? []).slice(0, topN);
   return { urls, credits: CREDITS.map };
 }

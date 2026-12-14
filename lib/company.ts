@@ -191,7 +191,7 @@ async function* research(input: string, run: Run): AsyncGenerator<AgentEvent & {
         null;
       yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: `Mapped ${m.urls.length} URLs; reading ${pages.map((p) => p.key).join(', ')}${careersUrl ? ' + careers' : ''}`, credits: m.credits, ok: true };
     } catch (e: any) {
-      yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: `Error: ${e?.message ?? e}`, credits: 0, ok: false };
+      yield { type: 'tool_result', id: 'map', name: 'list_site_urls', summary: mapFailed(e), credits: 0, ok: false };
     }
   }
 
@@ -401,6 +401,12 @@ function hiringSection(h: HiringSignals | null, src?: Source): string {
 }
 
 /** Pick the best same-site page for each pattern key (shortest, shallowest path; no locale or docs copies). */
+/** What a run shows when the site map fails: the run carries on with the home page, so say that, not a raw error. */
+export function mapFailed(e: any): string {
+  const msg = String(e?.message ?? e);
+  return /timeout/i.test(msg) ? 'Site map took too long; reading the home page only' : `Site map failed (${msg.slice(0, 120)}); reading the home page only`;
+}
+
 export function pickPages(website: string, urls: string[], keys: string[]): { key: string; url: string }[] {
   const host = new URL(website).hostname.replace(/^www\./, '');
   const same = urls.filter((u) => { try { return new URL(u).hostname.replace(/^www\./, '') === host; } catch { return false; } });

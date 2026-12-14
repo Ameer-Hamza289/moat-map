@@ -58,6 +58,20 @@ describe('olo', () => {
     await expect(olo('/maps', { url: 'https://d.com' })).rejects.toBeInstanceOf(OlostepError);
   }, 10000);
 
+  it('does not retry a site map that timed out (a slow site stays slow), but does retry a 5xx', async () => {
+    vi.stubEnv('OLOSTEP_MAP_TIMEOUT_MS', '30');
+    const { mapSite, OlostepError } = await client();
+    fetchMock.mockImplementation((_u: string, init: RequestInit) => new Promise((_r, rej) => {
+      init.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'TimeoutError' })));
+    }));
+    await expect(mapSite('https://slow.example')).rejects.toBeInstanceOf(OlostepError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(new Response('busy', { status: 503 })).mockResolvedValueOnce(ok({ urls: ['https://x.example/pricing'] }));
+    await expect(mapSite('https://x.example')).resolves.toMatchObject({ urls: ['https://x.example/pricing'] });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  }, 10000);
+
   it('refuses a call that would exceed the run budget, before sending it', async () => {
     const { olo, Run, BudgetExceeded } = await client();
     const run = new Run('test', 'x', 10);
