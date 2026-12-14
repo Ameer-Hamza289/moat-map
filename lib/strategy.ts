@@ -16,7 +16,7 @@ import { attribute, canonicalTheme, complaintPassages, painMatrix, renderPainTab
 import { searchWeb, mapSite, readUrl, extractFromUrl, olo, parseJsonContent, MOCK, CREDITS, type SearchHit } from './olostep';
 import { Run, type CostReport } from './telemetry';
 import { validate, ProfileSchema, CompetitorExtractSchema, ComplaintsSchema, AnalysisSchema, PlansSchema } from './schemas';
-import { normalizeUrl, nameFromHost, looksLikeUrl, matchesName, tidy, clip, pickPages, NOT_OFFICIAL } from './company';
+import { normalizeUrl, nameFromHost, looksLikeUrl, matchesName, tidy, clip, pickPages, mapFailed, NOT_OFFICIAL } from './company';
 import { normalizeCitations } from './critic';
 import { competitorHistory, forecast, backtest, resolve, when, loadLedger, saveLedger, chain, ledgerStats, type CompetitorHistory, type TimeMachine } from './timemachine';
 
@@ -250,19 +250,23 @@ export async function* runStrategy(input: string, opts: StrategyOptions = {}): A
     if (!done('site') && !described) {
       fault('site');
       yield { type: 'tool_call', id: 'own_map', name: 'list_site_urls', input: { url: website } };
-      let ownPages: { key: string; url: string }[] = [{ key: 'home', url: website }];
+      const read = (p: { key: string; url: string }) =>
+        run.step('own_site', () => readUrl(p.url).then((r) => ({ p, md: tidy(r.markdown), err: '' })).catch((e: any) => ({ p, md: '', err: String(e?.message ?? e) })));
+      // The home page doesn't depend on the map, so it is read while a slow map (30-50 s on some stores) runs.
+      const home = { key: 'home', url: website };
+      const homeRead = read(home);
+      let extra: { key: string; url: string }[] = [];
       mark = run.credits;
       try {
         const m = await run.step('own_site', () => mapSite(website, 'pricing plans features product about customers', 80));
-        ownPages = [...ownPages, ...pickPages(website, m.urls, ['pricing', 'product', 'about'])];
-        yield { type: 'tool_result', id: 'own_map', name: 'list_site_urls', summary: `Mapped ${m.urls.length} URLs; reading ${ownPages.map((p) => p.key).join(', ')}`, credits: since(mark), ok: true };
+        extra = pickPages(website, m.urls, ['pricing', 'product', 'about']);
+        yield { type: 'tool_result', id: 'own_map', name: 'list_site_urls', summary: `Mapped ${m.urls.length} URLs; reading ${['home', ...extra.map((p) => p.key)].join(', ')}`, credits: since(mark), ok: true };
       } catch (e: any) {
-        yield { type: 'tool_result', id: 'own_map', name: 'list_site_urls', summary: `Error: ${e?.message ?? e}`, credits: since(mark), ok: false };
+        yield { type: 'tool_result', id: 'own_map', name: 'list_site_urls', summary: mapFailed(e), credits: since(mark), ok: false };
       }
+      const ownPages = [home, ...extra];
       for (const p of ownPages) yield { type: 'tool_call', id: `own_${p.key}`, name: 'read_url', input: { url: p.url } };
-      const ownReads = await run.step('own_site', () =>
-        Promise.all(ownPages.map((p) => readUrl(p.url).then((r) => ({ p, md: tidy(r.markdown), err: '' })).catch((e: any) => ({ p, md: '', err: String(e?.message ?? e) })))),
-      );
+      const ownReads = await Promise.all([homeRead, ...extra.map(read)]);
       for (const r of ownReads) {
         if (r.md) ownDocs.push({ n: addSource(r.p.url, `Your ${r.p.key} page`), key: r.p.key, md: r.md });
         yield { type: 'tool_result', id: `own_${r.p.key}`, name: 'read_url', summary: r.md ? `Read your ${r.p.key} page` : `Error: ${r.err}`, credits: r.md ? 1 : 0, ok: !!r.md };
@@ -658,14 +662,15 @@ type CompDoc = { key: string; url: string; md: string };
 async function gatherCompetitor(c: Competitor, canSpend: (n: number) => boolean) {
   const docs: CompDoc[] = [];
   let news: SearchHit[] = [];
-  let pages: { key: string; url: string }[] = [{ key: 'home', url: c.website }];
-  try {
-    const m = await mapSite(c.website, 'pricing plans features product', 60);
-    pages = [...pages, ...pickPages(c.website, m.urls, ['pricing', 'product'])];
-  } catch {}
+  const read = (p: { key: string; url: string }) => readUrl(p.url).then((r) => ({ p, md: tidy(r.markdown) })).catch(() => ({ p, md: '' }));
+  // Read the home page while the map runs; a slow map then only delays the extra pages.
+  const homeRead = read({ key: 'home', url: c.website });
+  const extraReads = mapSite(c.website, 'pricing plans features product', 60)
+    .then((m) => Promise.all(pickPages(c.website, m.urls, ['pricing', 'product']).map(read)))
+    .catch(() => []);
   const host = new URL(c.website).hostname.replace(/^www\./, '');
   const [reads, n] = await Promise.all([
-    Promise.all(pages.map((p) => readUrl(p.url).then((r) => ({ p, md: tidy(r.markdown) })).catch(() => ({ p, md: '' })))),
+    Promise.all([homeRead, extraReads]).then(([h, x]) => [h, ...x]),
     canSpend(40)
       ? searchWeb(`${c.name} ${host} launches announces new feature ${YEAR}`, { limit: 4, scrape: false }).catch(() => ({ hits: [] as SearchHit[], credits: 0 }))
       : Promise.resolve({ hits: [] as SearchHit[], credits: 0 }),
