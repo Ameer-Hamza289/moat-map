@@ -51,11 +51,11 @@ These are the unticked items in [docs/PLAN.md §10](docs/PLAN.md#10-architecture
 
 | Item | Why | Effort | Credits |
 | --- | --- | --- | --- |
-| **p95 latency measurement.** Run the eval 20+ times and compute p95 from `.data/runs` traces; target under 180 s on Groq free tier. | Four samples are too few for a percentile. | 1 h build, plus run time | about 2,400 one-off (20 runs × ~121) |
-| **Multi-customer isolation.** `tenantId` on runs, snapshots and traces keyed per tenant, per-tenant credit quota. | Needed before many users share one deployment; today `.data/` and the cache are shared by the process. | 4 h | 0 |
-| **Handle 100x traffic.** Job queue, Redis cache and dedupe shared across workers, Postgres for snapshots and traces. | One process with an in-memory cache does not scale past a demo. A shared cache also lowers credits per run. | 1 to 2 days | 0 (saves credits on repeat competitors) |
+| **p95 latency measurement.** Run the eval 20+ times and compute p95 from the run traces (MongoDB `runs`); target under 180 s on Groq free tier. | Four samples are too few for a percentile. | 1 h build, plus run time | about 2,400 one-off (20 runs × ~121) |
+| **Multi-customer isolation.** `tenantId` on runs, snapshots and traces keyed per tenant, per-tenant credit quota. | Data, quotas and resume are already per user; teams (several users sharing one workspace and budget) need a tenant layer on top. | 4 h | 0 |
+| **Handle 100x traffic.** Worker jobs (BullMQ on Redis, the upgrade path in [ADR 0016](docs/adr/0016-shared-run-queue-and-credit-reservation.md)), Olostep cache and dedupe in Redis shared across workers, a paid LLM tier with more running slots. | The MongoDB run queue (3 running, 20 waiting) already keeps load in check, but the Olostep cache is still per instance and the free LLM tier allows about one full run a minute. A shared cache also lowers credits per run. | 1 to 2 days | 0 (saves credits on repeat competitors) |
 | **Deploy new agent versions safely.** Version prompts, models and schemas on every trace; gate releases on `npm run eval`; roll out by flag. | Lets us change prompts without breaking diffs against old snapshots. | 4 h | about 480 one-off per release gate (one eval run) |
-| **Monitor production failures.** Ship spans to OpenTelemetry, alert on error, budget and critic-drop rates, nightly eval canary. | Traces exist but nobody is told when runs fail. | 4 h | about 480 per nightly canary |
+| **Monitor production failures.** Ship spans to OpenTelemetry, alert on error, budget and critic-drop rates, nightly eval canary. | Traces and the `/admin` dashboard exist, but nobody is told when runs fail. | 4 h | about 480 per nightly canary |
 
 ## Audit follow-ups (12 Dec re-audit)
 
